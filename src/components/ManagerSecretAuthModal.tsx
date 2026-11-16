@@ -353,7 +353,7 @@ export const ManagerSecretAuthModal: React.FC<ManagerSecretAuthModalProps> = ({
             {showForgotRecovery && (
               <div className="bg-slate-950/90 border border-amber-500/50 rounded-2xl p-3 space-y-2.5 text-right">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-black text-amber-300">استرجاع كلمة سر المدير العام</span>
+                  <span className="font-black text-amber-300">إرسال الباسوورد عبر الواتساب</span>
                   <button
                     type="button"
                     onClick={() => setShowForgotRecovery(false)}
@@ -364,35 +364,27 @@ export const ManagerSecretAuthModal: React.FC<ManagerSecretAuthModalProps> = ({
                 </div>
                 {isLoadingRecovery ? (
                   <p className="text-[11px] text-slate-300 font-bold text-center py-1">
-                    جارٍ التحقق من رقم حساب المدير...
+                    جارٍ التحقق من الحساب المحفوظ...
                   </p>
                 ) : managerRecoveryInfo ? (
-                  <>
-                    <p className="text-[11px] text-slate-300 font-bold leading-relaxed">
-                      سيتم إرسال بيانات الدخول إلى رقم المدير المسجل:{" "}
-                      <span className="font-mono text-amber-300" dir="ltr">
-                        {managerRecoveryInfo.phone}
-                      </span>
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => sendManagerRecoveryWhatsApp("regular")}
-                        className="py-2 px-2 bg-[#25D366]/20 hover:bg-[#25D366]/30 text-emerald-300 border border-[#25D366]/40 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        <span>واتساب العادي 💬</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => sendManagerRecoveryWhatsApp("business")}
-                        className="py-2 px-2 bg-emerald-900/50 hover:bg-emerald-800/60 text-emerald-200 border border-emerald-500/40 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>واتساب الأعمال 💼</span>
-                      </button>
-                    </div>
-                  </>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => sendManagerRecoveryWhatsApp("regular")}
+                      className="py-2 px-2 bg-[#25D366]/20 hover:bg-[#25D366]/30 text-emerald-300 border border-[#25D366]/40 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>واتساب العادي 💬</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => sendManagerRecoveryWhatsApp("business")}
+                      className="py-2 px-2 bg-emerald-900/50 hover:bg-emerald-800/60 text-emerald-200 border border-emerald-500/40 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>واتساب الأعمال 💼</span>
+                    </button>
+                  </div>
                 ) : null}
               </div>
             )}

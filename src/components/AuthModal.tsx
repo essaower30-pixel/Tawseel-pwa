@@ -139,7 +139,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     username?: string;
   }
   const [showForgotPassword, setShowForgotPassword] = useState(false);
-  const [recoveryQueryInput, setRecoveryQueryInput] = useState("");
   const [isSearchingRecovery, setIsSearchingRecovery] = useState(false);
   const [recoveryError, setRecoveryError] = useState("");
   const [recoveryMatches, setRecoveryMatches] = useState<RecoveryAccountMatch[]>([]);
@@ -776,39 +775,47 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   // =========================================================================
-  // 1B. FORGOT PASSWORD ACCOUNT LOOKUP & WHATSAPP RECOVERY HANDLER
+  // 1B. FORGOT PASSWORD ACCOUNT LOOKUP (LOCKED TO SAVED DEVICE PHONE)
   // =========================================================================
-  const lookupRecoveryAccount = async (primaryQuery?: string, secondaryQuery?: string) => {
-    const rawPrimary = (primaryQuery !== undefined ? primaryQuery : recoveryQueryInput).trim();
-    const rawSecondary = (secondaryQuery || "").trim();
-    const effectiveQuery = rawPrimary || rawSecondary;
+  const getLockedSavedDevicePhone = (): string => {
+    const candidates = [
+      localStorage.getItem("tw_remembered_phone"),
+      localStorage.getItem("tw_saved_customer_phone"),
+      localStorage.getItem("tw_saved_store_phone"),
+      localStorage.getItem("tw_saved_driver_phone"),
+      localStorage.getItem("tw_saved_staff_phone")
+    ];
+    try {
+      const rawProfile =
+        localStorage.getItem("tw_customer_user") || localStorage.getItem("tw_user_profile");
+      if (rawProfile) {
+        const parsed = JSON.parse(rawProfile);
+        if (parsed?.phone) candidates.push(String(parsed.phone));
+      }
+    } catch {}
 
+    for (const c of candidates) {
+      if (c && cleanPhone(c).length >= 7) {
+        return c.trim();
+      }
+    }
+    return "";
+  };
+
+  const lookupLockedSavedAccount = async (savedPhoneRaw: string) => {
     setRecoveryError("");
     setRecoverySentNotice("");
 
-    if (!effectiveQuery) {
+    const targetPhoneClean = cleanPhone(savedPhoneRaw);
+    if (!targetPhoneClean || targetPhoneClean.length < 7) {
       setRecoveryMatches([]);
-      setRecoveryError("الرجاء إدخال رقم التلفون المسجل بالحساب للبحث وإرسال كلمة السر.");
+      setRecoveryError("⛔ لا يوجد حساب محفوظ مسبقاً على هذا الجهاز لاسترجاع كلمة السر.");
       return;
     }
 
     setIsSearchingRecovery(true);
 
     try {
-      const cleanedPrimaryPhone = cleanPhone(rawPrimary);
-      const cleanedSecondaryPhone = cleanPhone(rawSecondary);
-      const targetPhoneClean =
-        cleanedPrimaryPhone.length >= 7
-          ? cleanedPrimaryPhone
-          : cleanedSecondaryPhone.length >= 7
-          ? cleanedSecondaryPhone
-          : "";
-      const textQuery = (
-        cleanedPrimaryPhone.length >= 7 && rawSecondary
-          ? rawSecondary
-          : rawPrimary || rawSecondary
-      ).toLowerCase();
-
       const matches: RecoveryAccountMatch[] = [];
       const seenKeys = new Set<string>();
       const pushMatch = (m: RecoveryAccountMatch) => {
@@ -820,7 +827,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         matches.push(m);
       };
 
-      // 1) Staff / Admin (Local + Firestore)
+      // 1) Staff / Admin (Local + Firestore) — Strictly matching saved phone
       const localStaff = getAllStaffMembers();
       let cloudStaff: StaffMember[] = [];
       try {
@@ -835,20 +842,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       allStaff.forEach((s) => {
         const sPhoneClean = cleanPhone(s.phone || "");
-        const sUserLower = (s.username || "").toLowerCase();
-        const sNameLower = (s.name || "").toLowerCase();
-
-        const phoneMatch = Boolean(targetPhoneClean && sPhoneClean === targetPhoneClean);
-        const textMatch = Boolean(
-          !targetPhoneClean &&
-            textQuery &&
-            ((sUserLower && sUserLower === textQuery) ||
-              sNameLower.includes(textQuery) ||
-              (s.role === "manager" &&
-                (textQuery.includes("مدير") || textQuery.includes("admin") || textQuery.includes("إدارة"))))
-        );
-
-        if (phoneMatch || textMatch) {
+        if (sPhoneClean && sPhoneClean === targetPhoneClean) {
           const pinVal = s.pin || "1234";
           const passVal =
             s.password || (s.role === "manager" && masterAdminPass ? masterAdminPass : undefined);
@@ -865,7 +859,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
       });
 
-      // 2) Store Owners
+      // 2) Store Owners — Strictly matching saved phone
       let allStoresList: Store[] = [...stores];
       let deletedStoreIds: string[] = [];
       try {
@@ -889,20 +883,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       allStoresList.forEach((st) => {
         const sOwnerPhone = cleanPhone(st.ownerPhone || "");
         const sContactPhone = cleanPhone(st.contactPhone || "");
-        const stNameLower = (st.name || "").toLowerCase();
-
-        const phoneMatch = Boolean(
-          targetPhoneClean &&
-            (sOwnerPhone === targetPhoneClean || sContactPhone === targetPhoneClean)
-        );
-        const textMatch = Boolean(
-          !targetPhoneClean &&
-            textQuery &&
-            (st.id.toLowerCase() === textQuery || stNameLower.includes(textQuery))
-        );
-
-        if (phoneMatch || textMatch) {
-          const targetPhone = st.ownerPhone || st.contactPhone || "";
+        if (sOwnerPhone === targetPhoneClean || sContactPhone === targetPhoneClean) {
+          const targetPhone = st.ownerPhone || st.contactPhone || savedPhoneRaw;
           pushMatch({
             id: st.id,
             name: st.name,
@@ -915,7 +897,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
       });
 
-      // 3) Delivery Drivers / Captains (Local + Cloud + Server)
+      // 3) Delivery Drivers / Captains (Local + Cloud + Server) — Strictly matching saved phone
       let deletedDriverIds: string[] = [];
       try {
         deletedDriverIds = JSON.parse(localStorage.getItem("tw_deleted_driver_ids") || "[]");
@@ -961,17 +943,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       Array.from(driverMap.values()).forEach((d) => {
         const dPhoneClean = cleanPhone(d.phone || "");
-        const dUserLower = (d.username || "").toLowerCase();
-        const dNameLower = (d.name || "").toLowerCase();
-
-        const phoneMatch = Boolean(targetPhoneClean && dPhoneClean === targetPhoneClean);
-        const textMatch = Boolean(
-          !targetPhoneClean &&
-            textQuery &&
-            ((dUserLower && dUserLower === textQuery) || dNameLower.includes(textQuery))
-        );
-
-        if (phoneMatch || textMatch) {
+        if (dPhoneClean && dPhoneClean === targetPhoneClean) {
           pushMatch({
             id: d.id,
             name: d.name,
@@ -984,7 +956,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
       });
 
-      // 4) Registered Customers (Local + Cloud)
+      // 4) Registered Customers (Local + Cloud) — Strictly matching saved phone
       let deletedCustPhones: string[] = [];
       try {
         deletedCustPhones = JSON.parse(localStorage.getItem("tw_deleted_customer_phones") || "[]");
@@ -1030,17 +1002,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       Array.from(custMap.values()).forEach((c) => {
         const cPhoneClean = cleanPhone(c.phone || "");
-        const cUserLower = (c.username || "").toLowerCase();
-        const cNameLower = (c.name || "").toLowerCase();
-
-        const phoneMatch = Boolean(targetPhoneClean && cPhoneClean === targetPhoneClean);
-        const textMatch = Boolean(
-          !targetPhoneClean &&
-            textQuery &&
-            ((cUserLower && cUserLower === textQuery) || cNameLower.includes(textQuery))
-        );
-
-        if (phoneMatch || textMatch) {
+        if (cPhoneClean && cPhoneClean === targetPhoneClean) {
           pushMatch({
             id: c.id,
             name: c.name,
@@ -1058,9 +1020,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setSelectedRecoveryIndex(0);
 
       if (matches.length === 0) {
-        setRecoveryError(
-          "⛔ لم يتم العثور على حساب مسجل بهذا الرقم أو الاسم. تأكد من رقم التلفون الصحيح ثم أعد المحاولة."
-        );
+        setRecoveryError("⛔ لم يتم العثور على بيانات حساب محفوظة على هذا الجهاز.");
       }
     } finally {
       setIsSearchingRecovery(false);
@@ -1068,22 +1028,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const handleOpenForgotPassword = () => {
-    const prefill = phoneInput.trim() || usernameInput.trim();
-    setRecoveryQueryInput(prefill);
+    const lockedSavedPhone = getLockedSavedDevicePhone();
     setRecoveryError("");
     setRecoverySentNotice("");
     setShowForgotPassword(true);
-    if (prefill) {
-      lookupRecoveryAccount(phoneInput.trim(), usernameInput.trim());
-    } else {
-      setRecoveryMatches([]);
-    }
+    lookupLockedSavedAccount(lockedSavedPhone);
   };
 
   const handleSendRecoveryWhatsApp = (waType: "regular" | "business") => {
     const target = recoveryMatches[selectedRecoveryIndex] || recoveryMatches[0];
     if (!target || !target.phone) {
-      setRecoveryError("لا يوجد رقم هاتف مسجل لهذا الحساب.");
+      setRecoveryError("⛔ لا يوجد حساب محفوظ مسبقاً على هذا الجهاز.");
       return;
     }
 
@@ -1091,7 +1046,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       "🔐 *استرجاع كلمة المرور - تطبيق توصيل*",
       "",
       `مرحباً *${target.name}* (${target.roleLabel})،`,
-      `بيانات الدخول الخاصة بحسابك المرتبط بالرقم: ${target.phone}`,
       "",
       `🔑 *رمز المرور (PIN):* ${target.pin}`
     ];
@@ -1111,7 +1065,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     });
 
     setRecoverySentNotice(
-      `✅ تم فتح ${waType === "business" ? "واتساب الأعمال" : "واتساب العادي"} لإرسال كلمة السر إلى رقم صاحب الحساب (${target.phone}).`
+      `✅ تم فتح ${waType === "business" ? "واتساب الأعمال" : "واتساب العادي"} لإرسال كلمة المرور إلى حسابك المحفوظ.`
     );
   };
 
@@ -1528,7 +1482,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
                       <KeyRound className="w-4 h-4 text-orange-600 shrink-0" />
-                      <span>هل نسيت كلمة السر؟</span>
+                      <span>إرسال الباسوورد عبر الواتساب</span>
                     </div>
                     <button
                       type="button"
@@ -1539,36 +1493,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </button>
                   </div>
 
-                  <p className="text-[11px] font-bold text-slate-600 leading-relaxed">
-                    أدخل رقم التلفون المسجل في الحساب لإرسال كلمة السر عبر واتساب العادي أو واتساب الأعمال إلى نفس رقم صاحب الحساب:
-                  </p>
-
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="tel"
-                      value={recoveryQueryInput}
-                      onChange={(e) => setRecoveryQueryInput(e.target.value)}
-                      placeholder="09xxxxxxxx"
-                      className="flex-1 bg-white border border-amber-300 focus:border-orange-500 rounded-xl py-2 px-3 text-xs font-mono font-black outline-none text-slate-900 text-left"
-                      dir="ltr"
-                    />
-                    <button
-                      type="button"
-                      disabled={isSearchingRecovery}
-                      onClick={() => lookupRecoveryAccount()}
-                      className="px-3 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-black transition-all cursor-pointer shrink-0 disabled:opacity-60"
-                    >
-                      {isSearchingRecovery ? "جارٍ البحث..." : "بحث 🔍"}
-                    </button>
-                  </div>
-
-                  {recoveryError && (
+                  {isSearchingRecovery ? (
+                    <div className="text-center py-2 text-xs font-bold text-slate-600 flex items-center justify-center gap-2">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-orange-500" />
+                      <span>جارٍ التحقق من الحساب المحفوظ...</span>
+                    </div>
+                  ) : recoveryError ? (
                     <div className="bg-red-50 border border-red-200 text-red-700 p-2.5 rounded-xl text-[11px] font-black text-center leading-relaxed">
                       {recoveryError}
                     </div>
-                  )}
-
-                  {recoveryMatches.length > 0 && (
+                  ) : recoveryMatches.length > 0 ? (
                     <div className="bg-white border border-amber-200 rounded-xl p-3 space-y-2.5">
                       {recoveryMatches.length > 1 && (
                         <div className="flex flex-wrap gap-1.5">
@@ -1601,14 +1535,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                               <div>
                                 <p className="font-black text-slate-900">{activeMatch.name}</p>
                                 <p className="text-[11px] font-bold text-slate-500">
-                                  {activeMatch.roleLabel} • رقم صاحب الحساب:{" "}
-                                  <span className="font-mono text-slate-800" dir="ltr">
-                                    {activeMatch.phone}
-                                  </span>
+                                  {activeMatch.roleLabel} • سيتم الإرسال إلى حسابك المحفوظ
                                 </p>
                               </div>
                               <span className="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black shrink-0">
-                                جاهز للإرسال ✓
+                                جاهز ✓
                               </span>
                             </div>
 
@@ -1640,7 +1571,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         </div>
                       )}
                     </div>
-                  )}
+                  ) : null}
                 </div>
               )}
 
@@ -1955,41 +1886,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </button>
             </form>
           )}
-
-          {/* Direct WhatsApp Assistance for Stores & Drivers */}
-          <div className="text-center pt-2 border-t border-slate-100 space-y-1.5">
-            <p className="text-[11px] text-slate-500 font-bold">تحتاج لمساعدة الإدارة أو تفعيل حساب؟</p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  openWhatsApp({
-                    phone: "963951854257",
-                    message: "مرحباً إدارة المنصة، أحتاج مساعدة في تسجيل الدخول أو تفعيل الحساب 💬",
-                    type: "regular"
-                  })
-                }
-                className="py-2 px-2 bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#128C7E] border border-[#25D366]/30 rounded-xl text-[11px] font-black transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-[#25D366]" />
-                <span>واتساب العادي 💬</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  openWhatsApp({
-                    phone: "963951854257",
-                    message: "مرحباً إدارة المنصة، أحتاج مساعدة في تسجيل الدخول أو تفعيل الحساب 💼",
-                    type: "business"
-                  })
-                }
-                className="py-2 px-2 bg-[#075E54]/10 hover:bg-[#075E54]/20 text-[#075E54] border border-[#075E54]/30 rounded-xl text-[11px] font-black transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
-              >
-                <MessageCircle className="w-3.5 h-3.5 text-[#075E54]" />
-                <span>واتساب الأعمال 💼</span>
-              </button>
-            </div>
-          </div>
 
           {/* Security & Offline Protection Badge */}
           <div className="bg-slate-50 p-2.5 rounded-2xl border border-slate-100 flex items-center justify-center gap-1.5 text-[10px] text-slate-500 font-bold">
