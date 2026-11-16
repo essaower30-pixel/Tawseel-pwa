@@ -376,11 +376,15 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
     setEditingProduct(null);
     setProductName("");
     setProductPrice("");
-    setProductUnit("قطعة");
+    setProductUnit(currentStore.category === "fuel" ? "أسطوانة" : "قطعة");
     setProductStock("50");
     setProductCategory(currentStore.category || "restaurants");
     setProductDescription("");
-    setProductImage("https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&auto=format&fit=crop&q=60");
+    setProductImage(
+      currentStore.category === "fuel"
+        ? "https://images.unsplash.com/photo-1527018601619-a508a2be00cd?w=500&auto=format&fit=crop&q=60"
+        : "https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&auto=format&fit=crop&q=60"
+    );
     setIsOffer(false);
     setOriginalPrice("");
     setOfferLabel("عرض خاص 🔥");
@@ -552,8 +556,13 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
               </button>
             </div>
             <div className="min-w-0">
-              <div className="flex flex-col xs:flex-row xs:items-center gap-1 sm:gap-2">
+              <div className="flex flex-col xs:flex-row xs:items-center gap-1 sm:gap-2 flex-wrap">
                 <h2 className="text-base sm:text-xl font-black text-white truncate">{currentStore.name}</h2>
+                {currentStore.category === "fuel" && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-amber-500/20 text-amber-300 border-amber-500/40 whitespace-nowrap shrink-0 w-fit">
+                    ⛽ المحروقات والغاز
+                  </span>
+                )}
                 {currentStore.isApproved === false ? (
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-amber-500/20 text-amber-300 border-amber-500/40 flex items-center gap-1 whitespace-nowrap shrink-0 w-fit">
                     <span>⏳</span>
@@ -1789,7 +1798,11 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                     required
                     value={productName}
                     onChange={(e) => setProductName(e.target.value)}
-                    placeholder="مثال: شاورما عربي دبل، كولا، جبنة بلدية..."
+                    placeholder={
+                      currentStore.category === "fuel"
+                        ? "مثال: أسطوانة غاز منزلي، مازوت تدفئة، بنزين..."
+                        : "مثال: شاورما عربي دبل، كولا، جبنة بلدية..."
+                    }
                     className="w-full py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:outline-hidden focus:border-orange-500"
                   />
                 </div>
@@ -1815,12 +1828,15 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                     onChange={(e) => setProductUnit(e.target.value)}
                     className="w-full py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:outline-hidden focus:border-orange-500 text-xs"
                   >
+                    <option value="أسطوانة">أسطوانة</option>
+                    <option value="لتر">لتر</option>
+                    <option value="برميل">برميل</option>
+                    <option value="بيدون">بيدون</option>
                     <option value="قطعة">قطعة</option>
                     <option value="وجبة">وجبة</option>
                     <option value="كيلو">كيلو</option>
                     <option value="علبة">علبة</option>
                     <option value="طبق">طبق</option>
-                    <option value="لتر">لتر</option>
                     <option value="كيس">كيس</option>
                   </select>
                 </div>
@@ -1860,6 +1876,7 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                 helperText="التقط صورة للمنتج بالكاميرا أو استورد صورته من المعرض أو اختر نموذجاً"
                 aspectRatio="wide"
                 presets={[
+                  { label: "محروقات وغاز", emoji: "⛽", url: "https://images.unsplash.com/photo-1527018601619-a508a2be00cd?w=500&auto=format&fit=crop&q=60" },
                   { label: "شاورما عربي", emoji: "🌯", url: "https://images.unsplash.com/photo-1529006557810-274b9b2fc783?w=500&auto=format&fit=crop&q=60" },
                   { label: "برغر وبطاطا", emoji: "🍔", url: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=60" },
                   { label: "بيتزا إيطالية", emoji: "🍕", url: "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500&auto=format&fit=crop&q=60" },

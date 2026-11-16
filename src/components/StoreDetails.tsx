@@ -5,7 +5,7 @@ import {
   Sparkles, Send, MessageSquare, Pill, Stethoscope, ShoppingBag, Edit3, 
   SlidersHorizontal, RotateCcw, Search, Tag, ArrowUpDown, ThumbsUp, Award, 
   Heart, MessageCircle, Copy, PhoneCall, CheckCircle2, Car, Wrench, ShieldCheck,
-  MapPin, CheckCircle, Info, Truck, Utensils, Shirt, Beef, Leaf, CakeSlice, Store as StoreIcon
+  MapPin, CheckCircle, Info, Truck, Utensils, Shirt, Beef, Leaf, CakeSlice, Store as StoreIcon, Fuel
 } from "lucide-react";
 import { CartItem, Order, Product, Store, StoreAddition, StoreReview, StoreSize, UserProfile } from "../types";
 import { ContactActions } from "./ContactActions";
@@ -422,6 +422,8 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
         return { label: "خضار وفواكه طازجة", icon: Leaf, badgeColor: "text-lime-400 bg-lime-500/20 border-lime-500/30" };
       case "sweets":
         return { label: "حلويات شرقية ومعجنات", icon: CakeSlice, badgeColor: "text-amber-400 bg-amber-500/20 border-amber-500/30" };
+      case "fuel":
+        return { label: "محروقات وغاز ومشتقات نفطية", icon: Fuel, badgeColor: "text-amber-400 bg-amber-500/20 border-amber-500/30" };
       default:
         return { label: "متجر محلي معتمد", icon: StoreIcon, badgeColor: "text-orange-400 bg-orange-500/20 border-orange-500/30" };
     }

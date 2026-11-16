@@ -50,7 +50,8 @@ export const POPULAR_CATEGORY_PRESETS = [
   { label: "مستلزمات أطفال ومواليد", icon: "Baby", emoji: "👶" },
   { label: "أحذية وحقائب جلدية", icon: "Footprints", emoji: "👟" },
   { label: "عطور وهدايا وتحف", icon: "Gift", emoji: "🎁" },
-  { label: "ألعاب ومستلزمات ترفيه", icon: "Gamepad2", emoji: "🎮" }
+  { label: "ألعاب ومستلزمات ترفيه", icon: "Gamepad2", emoji: "🎮" },
+  { label: "المحروقات والغاز", icon: "Fuel", emoji: "⛽" }
 ];
 
 export const detectIconFromName = (name: string): string => {
@@ -71,6 +72,7 @@ export const detectIconFromName = (name: string): string => {
   if (lower.includes("كافيه") || lower.includes("قهوة") || lower.includes("بن") || lower.includes("محمصة") || lower.includes("شاي")) return "Coffee";
   if (lower.includes("حلاقة") || lower.includes("صالون") || lower.includes("كوافير") || lower.includes("تجميل")) return "Scissors";
   if (lower.includes("صيدل") || lower.includes("دواء") || lower.includes("علاج") || lower.includes("أدوية")) return "Pill";
+  if (lower.includes("محروق") || lower.includes("غاز") || lower.includes("بنزين") || lower.includes("مازوت") || lower.includes("كاز") || lower.includes("وقود") || lower.includes("ديزل") || lower.includes("اسطوان") || lower.includes("أسطوان") || lower.includes("محطة")) return "Fuel";
   if (lower.includes("طرد") || lower.includes("شحن") || lower.includes("توصيل سريع")) return "Package";
   return "ShoppingBag";
 };

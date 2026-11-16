@@ -22,7 +22,8 @@ import {
   UserPlus,
   Phone,
   Shield,
-  ArrowRight
+  ArrowRight,
+  Fuel
 } from "lucide-react";
 import { Store, UserProfile, DriverMember, Category, StaffMember, RegisteredCustomer } from "../types";
 import { initialDrivers, initialStaff, initialCustomers } from "../data/adminInitialData";
@@ -57,6 +58,9 @@ interface AuthModalProps {
   onTrackOrder?: () => void;
   onClose?: () => void;
   initialRole?: "customer" | "driver" | "store" | "staff";
+  initialAuthMode?: "login" | "register";
+  initialRegisterType?: "customer" | "store" | "driver";
+  initialStoreCategory?: string;
   driversList?: DriverMember[];
   categories?: Category[];
   onOpenManagerSecretModal?: () => void;
@@ -70,16 +74,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onTrackOrder,
   onClose,
   initialRole = "customer",
+  initialAuthMode = "login",
+  initialRegisterType = "customer",
+  initialStoreCategory = "restaurants",
   driversList: propDriversList,
   categories: propCategories = [],
   onOpenManagerSecretModal
 }) => {
   // Main view mode: "login" (تسجيل الدخول) | "register" (إنشاء حساب جديد)
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register">(initialAuthMode);
 
   // Common Unified Input States
   // 1. اسم المستخدم (Username / Full Name)
   const [usernameInput, setUsernameInput] = useState(() => {
+    if (initialAuthMode === "register" && initialRegisterType === "store") return "";
     return (
       localStorage.getItem("tw_remembered_name") ||
       localStorage.getItem("tw_saved_customer_name") ||
@@ -91,6 +99,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   // 2. رقم التلفون (Phone number)
   const [phoneInput, setPhoneInput] = useState(() => {
+    if (initialAuthMode === "register" && initialRegisterType === "store") return "";
     return (
       localStorage.getItem("tw_remembered_phone") ||
       localStorage.getItem("tw_saved_customer_phone") ||
@@ -106,8 +115,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
 
   // New Registration Extra State (when in "register" mode)
-  const [registerAccountType, setRegisterAccountType] = useState<"customer" | "store" | "driver">("customer");
-  const [storeCategory, setStoreCategory] = useState("restaurants");
+  const [registerAccountType, setRegisterAccountType] = useState<"customer" | "store" | "driver">(initialRegisterType);
+  const [storeCategory, setStoreCategory] = useState(initialStoreCategory);
+  const [hasManualCategoryChoice, setHasManualCategoryChoice] = useState(initialStoreCategory !== "restaurants");
   const [storeDesc, setStoreDesc] = useState("");
 
   // Feedback, Errors, Loading
@@ -196,6 +206,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       { id: "pharmacies", label: "صيدليات" },
       { id: "vegetables", label: "خضار وفواكه" },
       { id: "sweets", label: "حلويات ومعجنات" },
+      { id: "fuel", label: "المحروقات والغاز" },
       { id: "crafts", label: "مهن وصيانة" },
       { id: "drivers", label: "خدمات وسائقين" }
     ];
@@ -792,24 +803,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             ? "https://images.unsplash.com/photo-1489987707025-afc232f7ea0f?w=500&auto=format&fit=crop&q=60"
             : safeCategory === "butcher"
             ? "https://images.unsplash.com/photo-1588168333986-5078d3ae3976?w=500&auto=format&fit=crop&q=60"
+            : safeCategory === "fuel"
+            ? "https://images.unsplash.com/photo-1527018601619-a508a2be00cd?w=500&auto=format&fit=crop&q=60"
             : "https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&auto=format&fit=crop&q=60",
         rating: 0,
-        deliveryTime: "30-40 دقيقة",
+        deliveryTime: safeCategory === "fuel" ? "20-35 دقيقة" : "30-40 دقيقة",
         deliveryFee: 0,
         locationNode: "center",
+        featuredProduct: safeCategory === "fuel" ? "أسطوانات غاز منزلي ومشتقات محروقات" : undefined,
         ownerPhone: phone,
         contactPhone: phone,
         ownerPin: pass,
         isApproved: false,
         status: "open",
         description:
-          storeDesc ||
+          storeDesc.trim() ||
           (safeCategory === "clothes"
             ? "أحدث صيحات الملابس والأزياء الراقية بجودة عالية"
             : safeCategory === "butcher"
             ? "لحوم بلدية طازجة، مفروم وشقف وذبائح يومية"
+            : safeCategory === "fuel"
+            ? "توصيل أسطوانات الغاز المنزلي، المازوت، البنزين والكاز بأسرع وقت وأعلى أمان"
             : "متجر محلي مميز لخدمة أهالي البلدة"),
-        workingHours: "10:00 ص - 11:00 م",
+        workingHours: safeCategory === "fuel" ? "08:00 ص - 10:00 م" : "10:00 ص - 11:00 م",
         priority: 1,
         maxRegularProducts: 20,
         maxOfferProducts: 10
@@ -825,7 +841,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       localStorage.setItem("tw_remembered_phone", phone);
 
       setIsSuccess(true);
-      setSuccessMsg(`🏪 تم تسجيل متجر "${name}" بنجاح! جارٍ تحويلك مباشرة للوحة تحكم المتجر لإضافة المنتجات...`);
+      setSuccessMsg(
+        safeCategory === "fuel"
+          ? `⛽ تم تسجيل متجر المحروقات والغاز "${name}" بنجاح! جارٍ تحويلك للوحة التحكم لإضافة الأسعار والمواد...`
+          : `🏪 تم تسجيل متجر "${name}" بنجاح! جارٍ تحويلك مباشرة للوحة تحكم المتجر لإضافة المنتجات...`
+      );
 
       setTimeout(() => {
         onRegister(
@@ -1213,33 +1233,129 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="text"
                   required
                   value={usernameInput}
-                  onChange={(e) => setUsernameInput(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setUsernameInput(val);
+                    if (registerAccountType === "store" && !hasManualCategoryChoice) {
+                      const lower = val.toLowerCase();
+                      if (
+                        lower.includes("غاز") ||
+                        lower.includes("محروق") ||
+                        lower.includes("مازوت") ||
+                        lower.includes("بنزين") ||
+                        lower.includes("كاز") ||
+                        lower.includes("وقود") ||
+                        lower.includes("ديزل") ||
+                        lower.includes("اسطوان") ||
+                        lower.includes("أسطوان") ||
+                        lower.includes("محطة")
+                      ) {
+                        setStoreCategory("fuel");
+                      }
+                    }
+                  }}
                   placeholder={
                     registerAccountType === "store"
-                      ? "مثال: مأكولات الشام، ألبسة الأناقة"
+                      ? storeCategory === "fuel"
+                        ? "مثال: مركز الأمل للغاز والمحروقات، محطة النور"
+                        : "مثال: مأكولات الشام، ألبسة الأناقة"
                       : "مثال: أحمد العلي"
                   }
                   className="w-full bg-slate-50 border border-slate-200 focus:border-orange-500 focus:bg-white rounded-2xl py-3 px-3.5 text-xs font-bold outline-none text-slate-900 transition-all"
                 />
               </div>
 
-              {/* If Store: Category Selector */}
+              {/* If Store: Category Selector & Tailored Guidance */}
               {registerAccountType === "store" && (
-                <div className="space-y-1">
-                  <label className="text-xs font-black text-slate-800 block">
-                    تصنيف ونوع المتجر:
-                  </label>
-                  <select
-                    value={storeCategory}
-                    onChange={(e) => setStoreCategory(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-2.5 px-3 text-xs font-bold outline-none text-slate-900"
-                  >
-                    {storeCategories.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.label}
-                      </option>
-                    ))}
-                  </select>
+                <div className="space-y-2">
+                  <div className="space-y-1">
+                    <label className="text-xs font-black text-slate-800 block">
+                      تصنيف ونوع المتجر:
+                    </label>
+                    <select
+                      value={storeCategory}
+                      onChange={(e) => {
+                        setStoreCategory(e.target.value);
+                        setHasManualCategoryChoice(true);
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-2.5 px-3 text-xs font-bold outline-none text-slate-900 focus:border-orange-500"
+                    >
+                      {storeCategories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.id === "fuel" ? `⛽ ${cat.label}` : cat.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Special Fuel & Gas Onboarding Coordination Banner */}
+                  {storeCategory === "fuel" && (
+                    <div className="bg-amber-50 border border-amber-300/80 rounded-2xl p-3 space-y-2 text-right">
+                      <div className="flex items-center gap-2 text-amber-950 font-black text-xs">
+                        <div className="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+                          <Fuel className="w-3.5 h-3.5" />
+                        </div>
+                        <span>تسجيل وتنسيق مراكز المحروقات والغاز ⛽</span>
+                      </div>
+                      <p className="text-[11px] text-amber-900 leading-relaxed font-medium">
+                        سيُدرج نشاطك مباشرة ضمن القسم الرئيسي <strong>«المحروقات والغاز»</strong>، ويمكنك من لوحة التاجر إضافة أسعار الغاز، المازوت، البنزين والكاز (بالأسطوانة أو الليتر أو البرميل).
+                      </p>
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {[
+                          "غاز منزلي 🔥",
+                          "مازوت تدفئة 🛢️",
+                          "بنزين ⛽",
+                          "كاز 🔥",
+                          "تبديل أسطوانات 🔄"
+                        ].map((tag) => {
+                          const cleanTag = tag.replace(/[\u{1F300}-\u{1FAFF}]/gu, "").trim();
+                          const isSelected = storeDesc.includes(cleanTag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => {
+                                setStoreDesc((prev) => {
+                                  if (prev.includes(cleanTag)) return prev;
+                                  return prev.trim() ? `${prev.trim()}، ${cleanTag}` : cleanTag;
+                                });
+                              }}
+                              className={`text-[10px] font-black px-2 py-1 rounded-lg border transition-all cursor-pointer ${
+                                isSelected
+                                  ? "bg-amber-600 text-white border-amber-700"
+                                  : "bg-white text-amber-900 border-amber-200 hover:bg-amber-100"
+                              }`}
+                            >
+                              + {tag}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Optional Store Description / Available Fuel Types */}
+                  <div className="space-y-1">
+                    <label className="text-xs font-black text-slate-800 flex items-center justify-between">
+                      <span>
+                        {storeCategory === "fuel"
+                          ? "المواد المتوفرة ومناطق التوصيل:"
+                          : "نبذة عن خدمات ونشاط المتجر:"}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-semibold">(اختياري)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={storeDesc}
+                      onChange={(e) => setStoreDesc(e.target.value)}
+                      placeholder={
+                        storeCategory === "fuel"
+                          ? "مثال: غاز منزلي، مازوت تدفئة، بنزين، توصيل فوري للقرية"
+                          : "مثال: وصف موجز لأبرز الأصناف والخدمات..."
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 focus:border-orange-500 focus:bg-white rounded-2xl py-2.5 px-3.5 text-xs font-bold outline-none text-slate-900 transition-all"
+                    />
+                  </div>
                 </div>
               )}
 

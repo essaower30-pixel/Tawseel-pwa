@@ -45,7 +45,8 @@ import {
   Bot,
   WifiOff,
   RefreshCw,
-  Download
+  Download,
+  Fuel
 } from "lucide-react";
 import { CartItem, Category, Craftsman, Doctor, DriverMember, DriverService, MapNode, Order, Product, Store, StoreAddition, StoreSize, UserProfile, StoreBroadcast, StoreReview, Coupon } from "./types";
 import { initialCategories, initialMapNodes, initialProducts, initialStores, initialStoreBroadcasts, initialStoreReviews } from "./data/initialData";
@@ -386,7 +387,16 @@ export default function App() {
         if (Array.isArray(parsed) && parsed.length > 0) {
           const existingIds = new Set(parsed.map((c) => c.id));
           const missingDefaults = initialCategories.filter((ic) => !existingIds.has(ic.id) && !deletedIds.includes(ic.id));
-          baseList = [...parsed, ...missingDefaults].filter((c) => !deletedIds.includes(c.id));
+          baseList = [...parsed].filter((c) => !deletedIds.includes(c.id));
+          for (const def of missingDefaults) {
+            if (def.id === "fuel") {
+              const docIdx = baseList.findIndex((c) => c.id === "doctors");
+              if (docIdx >= 0) baseList.splice(docIdx, 0, def);
+              else baseList.push(def);
+            } else {
+              baseList.push(def);
+            }
+          }
         }
       } catch (e) {}
     }
@@ -442,6 +452,11 @@ export default function App() {
   });
 
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
+  const [authModalPreset, setAuthModalPreset] = useState<{
+    mode?: "login" | "register";
+    registerType?: "customer" | "store" | "driver";
+    storeCategory?: string;
+  } | null>(null);
   const [showCustomerArchiveModal, setShowCustomerArchiveModal] = useState<boolean>(false);
   const [showDoctorsModal, setShowDoctorsModal] = useState<boolean>(false);
   const [showCraftsmenModal, setShowCraftsmenModal] = useState<boolean>(false);
@@ -2114,7 +2129,12 @@ export default function App() {
     let sanitizedStore = { ...updatedStore };
     if (sanitizedStore.isApproved !== false && sanitizedStore.description && (sanitizedStore.description.includes("بانتظار اعتماد") || sanitizedStore.description.includes("بانتظار الاعتماد"))) {
       const isFood = sanitizedStore.category === "food" || (sanitizedStore.name && (sanitizedStore.name.includes("مواد") || sanitizedStore.name.includes("سوبرماركت")));
-      sanitizedStore.description = isFood ? "متجر مواد غذائية وتموينية طازجة معتمد في المنصة" : "متجر معتمد ونشط في المنصة";
+      const isFuel = sanitizedStore.category === "fuel";
+      sanitizedStore.description = isFuel
+        ? "مركز معتمد لتوصيل أسطوانات الغاز المنزلي والمحروقات بالمنصة"
+        : isFood
+        ? "متجر مواد غذائية وتموينية طازجة معتمد في المنصة"
+        : "متجر معتمد ونشط في المنصة";
     }
     setStores((prev) => prev.map((item) => (item.id === sanitizedStore.id ? sanitizedStore : item)));
     setSelectedStore((curr) => (curr && curr.id === sanitizedStore.id ? sanitizedStore : curr));
@@ -3048,7 +3068,13 @@ export default function App() {
         // Add default categories only if not explicitly deleted
         for (const def of initialCategories) {
           if (!seen.has(def.id) && !deletedSet.has(def.id)) {
-            merged.push(def);
+            if (def.id === "fuel") {
+              const docIdx = merged.findIndex((c) => c.id === "doctors");
+              if (docIdx >= 0) merged.splice(docIdx, 0, def);
+              else merged.push(def);
+            } else {
+              merged.push(def);
+            }
             seen.add(def.id);
           }
         }
@@ -3524,7 +3550,13 @@ export default function App() {
           // Only add initial default categories if not explicitly deleted
           for (const def of initialCategories) {
             if (!seen.has(def.id) && !deletedSet.has(def.id)) {
-              merged.push(def);
+              if (def.id === "fuel") {
+                const docIdx = merged.findIndex((c) => c.id === "doctors");
+                if (docIdx >= 0) merged.splice(docIdx, 0, def);
+                else merged.push(def);
+              } else {
+                merged.push(def);
+              }
               seen.add(def.id);
             }
           }
@@ -7084,10 +7116,13 @@ export default function App() {
                   const hasAnyResults = hasMatchingStores || hasMatchingDoctors || hasMatchingCraftsmen || hasMatchingDrivers || hasMatchingProducts;
 
                   if (!hasAnyResults) {
+                    const isFuelSelected = selectedCategory === "fuel";
                     return (
                       <div className="bg-white rounded-3xl p-8 sm:p-12 text-center border border-slate-100 shadow-xs space-y-3">
-                        <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-500 mx-auto flex items-center justify-center shadow-xs">
-                          <StoreIcon className="w-6 h-6" />
+                        <div className={`w-12 h-12 rounded-2xl mx-auto flex items-center justify-center shadow-xs ${
+                          isFuelSelected ? "bg-amber-50 text-amber-600" : "bg-orange-50 text-orange-500"
+                        }`}>
+                          {isFuelSelected ? <Fuel className="w-6 h-6" /> : <StoreIcon className="w-6 h-6" />}
                         </div>
                         <p className="text-slate-800 font-extrabold text-sm sm:text-base">
                           {selectedCategory !== "all"
@@ -7095,11 +7130,30 @@ export default function App() {
                             : "عذراً، لم نجد أي متجر أو خدمة أو طبيب مطابق للبحث!"}
                         </p>
                         <p className="text-slate-400 text-xs max-w-md mx-auto">
-                          {selectedCategory !== "all"
+                          {isFuelSelected
+                            ? "قسم المحروقات والغاز مفعل ومتاح في المنصة. إذا كنت صاحب مركز توزيع غاز أو محروقات يمكنك تسجيل متجرك الآن ليظهر للزبائن."
+                            : selectedCategory !== "all"
                             ? "القسم مفعل ومتاح في المنصة. يمكنك تسجيل الخدمات والمتاجر فيه وتفعيلها لتظهر هنا للزبائن."
                             : "جرب البحث باسم الطبيب (مثل: اسنان، اطفال)، أو المهنة (مثل: حداد، سباك)، أو اسم المتجر أو المنتج."}
                         </p>
                         <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                          {isFuelSelected && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAuthModalPreset({
+                                  mode: "register",
+                                  registerType: "store",
+                                  storeCategory: "fuel"
+                                });
+                                setShowAuthModal(true);
+                              }}
+                              className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black transition-all cursor-pointer shadow-xs flex items-center gap-1.5"
+                            >
+                              <Fuel className="w-3.5 h-3.5" />
+                              <span>سجّل متجر / مركز محروقات وغاز الآن ⛽</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -7118,6 +7172,38 @@ export default function App() {
                   if (hasMatchingStores) {
                     return (
                       <div className="space-y-3">
+                        {selectedCategory === "fuel" && (
+                          <div className="bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/5 border border-amber-300/80 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-right">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                <Fuel className="w-5 h-5" />
+                              </div>
+                              <div>
+                                <h4 className="font-black text-slate-900 text-xs sm:text-sm">
+                                  قسم المحروقات والغاز ⛽
+                                </h4>
+                                <p className="text-[11px] text-slate-600 font-medium">
+                                  مراكز توصيل أسطوانات الغاز المنزلي، المازوت، البنزين والكاز
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAuthModalPreset({
+                                  mode: "register",
+                                  registerType: "store",
+                                  storeCategory: "fuel"
+                                });
+                                setShowAuthModal(true);
+                              }}
+                              className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black transition-all cursor-pointer shrink-0 flex items-center justify-center gap-1.5 shadow-xs"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>تسجيل مركز محروقات وغاز</span>
+                            </button>
+                          </div>
+                        )}
                         {searchQuery.trim() && (
                           <div className="flex items-center gap-2 text-slate-800 font-extrabold text-xs sm:text-sm">
                             <StoreIcon className="w-4 h-4 text-orange-600" />
@@ -7458,17 +7544,28 @@ export default function App() {
       {/* Auth Modal Overlay when opened from Header */}
       {showAuthModal && (
         <AuthModal
-          onRegister={handleAuthSuccess}
+          onRegister={(profile, role) => {
+            setAuthModalPreset(null);
+            handleAuthSuccess(profile, role);
+          }}
           stores={stores}
           onAddStore={handleAddNewStore}
           categories={categories}
+          initialAuthMode={authModalPreset?.mode}
+          initialRegisterType={authModalPreset?.registerType}
+          initialStoreCategory={authModalPreset?.storeCategory}
           activeOrder={activeOrder}
           onTrackOrder={() => {
+            setAuthModalPreset(null);
             setShowAuthModal(false);
           }}
-          onClose={() => setShowAuthModal(false)}
+          onClose={() => {
+            setAuthModalPreset(null);
+            setShowAuthModal(false);
+          }}
           driversList={driversList}
           onOpenManagerSecretModal={() => {
+            setAuthModalPreset(null);
             setShowAuthModal(false);
             setShowManagerSecretModal(true);
           }}

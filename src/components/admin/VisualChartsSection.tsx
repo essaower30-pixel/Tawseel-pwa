@@ -42,6 +42,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   pharmacy: "#06b6d4",    // cyan-500
   vegetables: "#84cc16",  // lime-500
   sweets: "#ec4899",      // pink-500
+  fuel: "#f59e0b",        // amber-500
   clinics: "#3b82f6",     // blue-500
   craftsmen: "#8b5cf6",   // violet-500
   services: "#eab308",    // yellow-500

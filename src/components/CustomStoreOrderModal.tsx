@@ -146,6 +146,14 @@ export const CustomStoreOrderModal: React.FC<CustomStoreOrderModalProps> = ({
     selectedStore?.name?.includes("فواكه")
   );
 
+  const isFuelStore = Boolean(
+    selectedStore?.category === "fuel" ||
+    selectedStore?.name?.includes("محروقات") ||
+    selectedStore?.name?.includes("غاز") ||
+    selectedStore?.name?.includes("مازوت") ||
+    selectedStore?.name?.includes("بنزين")
+  );
+
   // Dynamic placeholder tailored to store type (especially pharmacy)
   const getPlaceholderText = () => {
     if (isPharmacy) {
@@ -176,6 +184,12 @@ export const CustomStoreOrderModal: React.FC<CustomStoreOrderModalProps> = ({
 2. 1 كيلو خيار بلدي
 3. 2 كيلو بطاطا للطبخ
 4. باقة نعناع وبقدونس طازجة...`;
+    }
+    if (isFuelStore) {
+      return `مثال لطلب محروقات وغاز:
+1. أسطوانة غاز منزلي (تبديل مع الأسطوانة الفارغة)
+2. 20 لتر مازوت تدفئة أو مولد
+3. 10 لتر بنزين أو كاز...`;
     }
     return `مثال لمقاضي ومواد تموينية:
 1. 2 علبة حليب مبستر 1 لتر
@@ -208,6 +222,13 @@ export const CustomStoreOrderModal: React.FC<CustomStoreOrderModalProps> = ({
     { label: "🥤 عبوة كولا باردة", text: "• عبوة كولا باردة" }
   ];
 
+  const fuelQuickSuggestions = [
+    { label: "🔥 أسطوانة غاز منزلي", text: "• أسطوانة غاز منزلي (تبديل)" },
+    { label: "🛢️ 20 لتر مازوت", text: "• 20 لتر مازوت تدفئة" },
+    { label: "⛽ 10 لتر بنزين", text: "• 10 لتر بنزين" },
+    { label: "🔥 10 لتر كاز", text: "• 10 لتر كاز" }
+  ];
+
   const handleAddSuggestion = (suggestionText: string) => {
     setCustomOrderText((prev) => {
       const trimmed = prev.trim();
@@ -233,6 +254,7 @@ export const CustomStoreOrderModal: React.FC<CustomStoreOrderModalProps> = ({
     { id: "vegetables", label: "خضار وفواكه" },
     { id: "pharmacies", label: "صيدليات" },
     { id: "sweets", label: "حلويات ومخابز" },
+    { id: "fuel", label: "المحروقات والغاز" },
     { id: "cafes", label: "كافيهات وعصائر" }
   ];
 
@@ -543,6 +565,8 @@ export const CustomStoreOrderModal: React.FC<CustomStoreOrderModalProps> = ({
               <div className="flex items-center gap-1.5 flex-wrap">
                 {(isPharmacy
                   ? pharmacyQuickSuggestions
+                  : isFuelStore
+                  ? fuelQuickSuggestions
                   : isRestaurant
                   ? restaurantQuickSuggestions
                   : groceryQuickSuggestions

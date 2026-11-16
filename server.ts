@@ -245,6 +245,7 @@ const defaultInitialCategories = [
   { id: "pharmacies", label: "صيدليات", icon: "Pill" },
   { id: "vegetables", label: "خضار وفواكه", icon: "Leaf" },
   { id: "sweets", label: "حلويات ومعجنات", icon: "CakeSlice" },
+  { id: "fuel", label: "المحروقات والغاز", icon: "Fuel" },
   { id: "doctors", label: "عيادات وأطباء", icon: "Stethoscope" },
   { id: "crafts", label: "مهن وصيانة", icon: "Wrench" },
   { id: "drivers", label: "خدمات وسائقين", icon: "Car" }
@@ -950,12 +951,15 @@ app.post("/api/stores", (req, res) => {
   }
 
   // Record system broadcast notification
+  const isFuelStore = newStore.category === "fuel";
   data.notifications = [
     {
       id: "notif_" + Date.now(),
       type: "STORE_REGISTERED",
-      title: "طلب انضمام متجر جديد 🏪",
-      message: `قام متجر "${newStore.name}" بالتسجيل وينتظر موافقة واعتماد الإدارة.`,
+      title: isFuelStore ? "طلب انضمام مركز محروقات وغاز جديد ⛽" : "طلب انضمام متجر جديد 🏪",
+      message: isFuelStore
+        ? `قام مركز المحروقات والغاز "${newStore.name}" بالتسجيل وينتظر موافقة واعتماد الإدارة.`
+        : `قام متجر "${newStore.name}" بالتسجيل وينتظر موافقة واعتماد الإدارة.`,
       targetStoreId: newStore.id,
       timestamp: Date.now()
     },
@@ -980,7 +984,12 @@ app.post("/api/stores/:id/approve", (req, res) => {
   store.status = "open";
   if (!store.description || store.description.includes("بانتظار اعتماد") || store.description.includes("بانتظار الاعتماد")) {
     const isFood = store.category === "food" || (store.name && (store.name.includes("مواد") || store.name.includes("سوبرماركت")));
-    store.description = isFood ? "متجر مواد غذائية وتموينية طازجة معتمد في المنصة" : "متجر معتمد ونشط في المنصة";
+    const isFuel = store.category === "fuel";
+    store.description = isFuel
+      ? "مركز معتمد لتوصيل أسطوانات الغاز المنزلي والمحروقات بالمنصة"
+      : isFood
+      ? "متجر مواد غذائية وتموينية طازجة معتمد في المنصة"
+      : "متجر معتمد ونشط في المنصة";
   }
 
   // Also auto-approve all products belonging to this store so they become visible and orderable immediately!
@@ -1066,7 +1075,12 @@ app.put("/api/stores/:id", (req, res) => {
     let mergedStore = { ...data.stores[idx], ...updates };
     if (mergedStore.isApproved !== false && mergedStore.description && (mergedStore.description.includes("بانتظار اعتماد") || mergedStore.description.includes("بانتظار الاعتماد"))) {
       const isFood = mergedStore.category === "food" || (mergedStore.name && (mergedStore.name.includes("مواد") || mergedStore.name.includes("سوبرماركت")));
-      mergedStore.description = isFood ? "متجر مواد غذائية وتموينية طازجة معتمد في المنصة" : "متجر معتمد ونشط في المنصة";
+      const isFuel = mergedStore.category === "fuel";
+      mergedStore.description = isFuel
+        ? "مركز معتمد لتوصيل أسطوانات الغاز المنزلي والمحروقات بالمنصة"
+        : isFood
+        ? "متجر مواد غذائية وتموينية طازجة معتمد في المنصة"
+        : "متجر معتمد ونشط في المنصة";
     }
     data.stores[idx] = mergedStore;
     writeServerData(data);

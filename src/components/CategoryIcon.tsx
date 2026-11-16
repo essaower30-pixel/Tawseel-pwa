@@ -33,7 +33,8 @@ import {
   Watch,
   Milk,
   Apple,
-  Heart
+  Heart,
+  Fuel
 } from "lucide-react";
 
 interface CategoryIconProps {
@@ -108,6 +109,8 @@ export const CategoryIcon: React.FC<CategoryIconProps> = ({ name, className = "w
       return <Scissors className={className} />;
     case "Home":
       return <Home className={className} />;
+    case "Fuel":
+      return <Fuel className={className} />;
     default:
       return <StoreIcon className={className} />;
   }
@@ -134,6 +137,7 @@ export const AVAILABLE_CATEGORY_ICONS = [
   { id: "Stethoscope", label: "صحة وعيادات واستشارات 🩺" },
   { id: "Wrench", label: "صيانة ومهن وورش 🔧" },
   { id: "Car", label: "سيارات وتوصيل وسائقين 🚗" },
+  { id: "Fuel", label: "محروقات وغاز ومحطات وقود ⛽" },
   { id: "Gift", label: "هدايا وزهور وتحف 🎁" },
   { id: "Smartphone", label: "إلكترونيات وموبايل وشاشات 📱" },
   { id: "BookOpen", label: "قرطاسية ومكتبات ومطبوعات 📚" },

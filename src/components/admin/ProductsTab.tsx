@@ -696,6 +696,8 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
                       className="py-2.5 px-2 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:outline-hidden w-20 text-[11px]"
                     >
                       <option value="قطعة">قطعة</option>
+                      <option value="أسطوانة">أسطوانة</option>
+                      <option value="برميل">برميل</option>
                       <option value="وجبة">وجبة</option>
                       <option value="كيلو">كيلو</option>
                       <option value="علبة">علبة</option>
@@ -750,6 +752,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
                 helperText="التقط صورة للوجبة بالكاميرا أو استورد صورتها من المعرض"
                 aspectRatio="wide"
                 presets={[
+                  { label: "محروقات وغاز", emoji: "⛽", url: "https://images.unsplash.com/photo-1527018601619-a508a2be00cd?w=500&auto=format&fit=crop&q=60" },
                   { label: "شاورما عربي", emoji: "🌯", url: "https://images.unsplash.com/photo-1529006557810-274b9b2fc783?w=500&auto=format&fit=crop&q=60" },
                   { label: "برغر وبطاطا", emoji: "🍔", url: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=60" },
                   { label: "بيتزا إيطالية", emoji: "🍕", url: "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500&auto=format&fit=crop&q=60" },

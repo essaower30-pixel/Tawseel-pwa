@@ -189,7 +189,11 @@ export const StoresTab: React.FC<StoresTabProps> = ({
     setDeliveryFee(st.deliveryFee !== undefined && st.deliveryFee !== null ? st.deliveryFee : 0);
     setContactPhone(st.contactPhone || st.ownerPhone || "");
     const cleanDesc = (st.description && (st.description.includes("بانتظار اعتماد") || st.description.includes("بانتظار الاعتماد")))
-      ? (st.category === "food" || st.name.includes("مواد") || st.name.includes("سوبرماركت") ? "متجر مواد غذائية وتموينية طازجة معتمد في المنصة" : "متجر معتمد ونشط في المنصة")
+      ? (st.category === "fuel"
+          ? "مركز معتمد لتوصيل أسطوانات الغاز المنزلي والمحروقات بالمنصة"
+          : st.category === "food" || st.name.includes("مواد") || st.name.includes("سوبرماركت")
+          ? "متجر مواد غذائية وتموينية طازجة معتمد في المنصة"
+          : "متجر معتمد ونشط في المنصة")
       : (st.description || "");
     setDescription(cleanDesc);
     setWorkingHours(st.workingHours || "09:00 ص - 11:00 م");
@@ -208,7 +212,9 @@ export const StoresTab: React.FC<StoresTabProps> = ({
 
     let finalDesc = description.trim();
     if (!finalDesc || finalDesc.includes("بانتظار اعتماد") || finalDesc.includes("بانتظار الاعتماد")) {
-      finalDesc = (category === "food" || name.includes("مواد") || name.includes("سوبرماركت"))
+      finalDesc = category === "fuel"
+        ? "مركز معتمد لتوصيل أسطوانات الغاز المنزلي والمحروقات بالمنصة"
+        : (category === "food" || name.includes("مواد") || name.includes("سوبرماركت"))
         ? "متجر مواد غذائية وتموينية طازجة معتمد في المنصة"
         : "متجر معتمد ونشط في المنصة";
     }
@@ -1062,6 +1068,7 @@ export const StoresTab: React.FC<StoresTabProps> = ({
                 helperText="التقط صورة لافتة المتجر بالكاميرا أو استورد شعاره من الاستديو"
                 aspectRatio="wide"
                 presets={[
+                  { label: "محروقات وغاز ومحطات", emoji: "⛽", url: "https://images.unsplash.com/photo-1527018601619-a508a2be00cd?w=500&auto=format&fit=crop&q=60" },
                   { label: "لحوم وملاحم وجزارة", emoji: "🥩", url: "https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?w=500&auto=format&fit=crop&q=60" },
                   { label: "ملابس وأزياء وثياب", emoji: "👕", url: "https://images.unsplash.com/photo-1489987707025-afc232f7ea0f?w=500&auto=format&fit=crop&q=60" },
                   { label: "مطاعم وشاورما", emoji: "🍔", url: "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&auto=format&fit=crop&q=60" },
