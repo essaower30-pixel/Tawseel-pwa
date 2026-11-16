@@ -687,6 +687,20 @@ export async function saveStaffToFirestore(staff: StaffMember): Promise<boolean>
   }
 }
 
+export async function fetchStaffFromFirestore(): Promise<StaffMember[]> {
+  try {
+    const snap = await getDocs(collection(db, "staff"));
+    const list: StaffMember[] = [];
+    snap.forEach((d) => {
+      list.push({ ...(d.data() as StaffMember), id: d.id });
+    });
+    return list;
+  } catch (err) {
+    console.warn("Error fetching staff from Firestore:", err);
+    return [];
+  }
+}
+
 export async function deleteStaffFromFirestore(staffId: string): Promise<boolean> {
   try {
     const docRef = doc(db, "staff", staffId);

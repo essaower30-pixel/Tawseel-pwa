@@ -37,6 +37,7 @@ import {
 import { 
   fetchDriversFromFirestore,
   fetchCustomersFromFirestore,
+  fetchStaffFromFirestore,
   saveCustomerToFirestore
 } from "../services/firebaseService";
 import { fetchDriversFromServer } from "../utils/apiSync";
@@ -125,6 +126,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isSuccess, setIsSuccess] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+
+  // Forgot Password Recovery State (هل نسيت كلمة السر؟)
+  interface RecoveryAccountMatch {
+    id: string;
+    name: string;
+    phone: string;
+    roleLabel: string;
+    roleType: "admin" | "store_owner" | "driver" | "customer";
+    pin: string;
+    password?: string;
+    username?: string;
+  }
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [recoveryQueryInput, setRecoveryQueryInput] = useState("");
+  const [isSearchingRecovery, setIsSearchingRecovery] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [recoveryMatches, setRecoveryMatches] = useState<RecoveryAccountMatch[]>([]);
+  const [selectedRecoveryIndex, setSelectedRecoveryIndex] = useState(0);
+  const [recoverySentNotice, setRecoverySentNotice] = useState("");
 
   // Terms Agreement
   const [agreeTerms, setAgreeTerms] = useState(true);
@@ -756,6 +776,346 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   // =========================================================================
+  // 1B. FORGOT PASSWORD ACCOUNT LOOKUP & WHATSAPP RECOVERY HANDLER
+  // =========================================================================
+  const lookupRecoveryAccount = async (primaryQuery?: string, secondaryQuery?: string) => {
+    const rawPrimary = (primaryQuery !== undefined ? primaryQuery : recoveryQueryInput).trim();
+    const rawSecondary = (secondaryQuery || "").trim();
+    const effectiveQuery = rawPrimary || rawSecondary;
+
+    setRecoveryError("");
+    setRecoverySentNotice("");
+
+    if (!effectiveQuery) {
+      setRecoveryMatches([]);
+      setRecoveryError("الرجاء إدخال رقم التلفون المسجل بالحساب للبحث وإرسال كلمة السر.");
+      return;
+    }
+
+    setIsSearchingRecovery(true);
+
+    try {
+      const cleanedPrimaryPhone = cleanPhone(rawPrimary);
+      const cleanedSecondaryPhone = cleanPhone(rawSecondary);
+      const targetPhoneClean =
+        cleanedPrimaryPhone.length >= 7
+          ? cleanedPrimaryPhone
+          : cleanedSecondaryPhone.length >= 7
+          ? cleanedSecondaryPhone
+          : "";
+      const textQuery = (
+        cleanedPrimaryPhone.length >= 7 && rawSecondary
+          ? rawSecondary
+          : rawPrimary || rawSecondary
+      ).toLowerCase();
+
+      const matches: RecoveryAccountMatch[] = [];
+      const seenKeys = new Set<string>();
+      const pushMatch = (m: RecoveryAccountMatch) => {
+        const pClean = cleanPhone(m.phone);
+        if (!pClean || pClean.length < 7) return;
+        const key = `${m.roleType}_${pClean}_${m.id}`;
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        matches.push(m);
+      };
+
+      // 1) Staff / Admin (Local + Firestore)
+      const localStaff = getAllStaffMembers();
+      let cloudStaff: StaffMember[] = [];
+      try {
+        cloudStaff = await fetchStaffFromFirestore();
+      } catch {}
+
+      const staffMap = new Map<string, StaffMember>();
+      localStaff.forEach((s) => staffMap.set(s.id, s));
+      cloudStaff.forEach((s) => staffMap.set(s.id, { ...(staffMap.get(s.id) || {}), ...s }));
+      const allStaff = Array.from(staffMap.values());
+      const masterAdminPass = localStorage.getItem("tw_admin_secure_password");
+
+      allStaff.forEach((s) => {
+        const sPhoneClean = cleanPhone(s.phone || "");
+        const sUserLower = (s.username || "").toLowerCase();
+        const sNameLower = (s.name || "").toLowerCase();
+
+        const phoneMatch = Boolean(targetPhoneClean && sPhoneClean === targetPhoneClean);
+        const textMatch = Boolean(
+          !targetPhoneClean &&
+            textQuery &&
+            ((sUserLower && sUserLower === textQuery) ||
+              sNameLower.includes(textQuery) ||
+              (s.role === "manager" &&
+                (textQuery.includes("مدير") || textQuery.includes("admin") || textQuery.includes("إدارة"))))
+        );
+
+        if (phoneMatch || textMatch) {
+          const pinVal = s.pin || "1234";
+          const passVal =
+            s.password || (s.role === "manager" && masterAdminPass ? masterAdminPass : undefined);
+          pushMatch({
+            id: s.id,
+            name: s.name,
+            phone: s.phone,
+            roleLabel: s.role === "manager" ? "المدير العام" : "الإدارة / الموظفين",
+            roleType: "admin",
+            pin: pinVal,
+            password: passVal,
+            username: s.username
+          });
+        }
+      });
+
+      // 2) Store Owners
+      let allStoresList: Store[] = [...stores];
+      let deletedStoreIds: string[] = [];
+      try {
+        deletedStoreIds = JSON.parse(localStorage.getItem("tw_deleted_store_ids") || "[]");
+      } catch {}
+      try {
+        const rawStoredStores =
+          localStorage.getItem("tw_stores_list") || localStorage.getItem("tw_stores");
+        if (rawStoredStores) {
+          const parsed = JSON.parse(rawStoredStores);
+          if (Array.isArray(parsed)) {
+            const idSet = new Set(allStoresList.map((st) => st.id));
+            parsed.forEach((st: Store) => {
+              if (!idSet.has(st.id) && !deletedStoreIds.includes(st.id)) allStoresList.push(st);
+            });
+          }
+        }
+      } catch {}
+      allStoresList = allStoresList.filter((st) => !deletedStoreIds.includes(st.id));
+
+      allStoresList.forEach((st) => {
+        const sOwnerPhone = cleanPhone(st.ownerPhone || "");
+        const sContactPhone = cleanPhone(st.contactPhone || "");
+        const stNameLower = (st.name || "").toLowerCase();
+
+        const phoneMatch = Boolean(
+          targetPhoneClean &&
+            (sOwnerPhone === targetPhoneClean || sContactPhone === targetPhoneClean)
+        );
+        const textMatch = Boolean(
+          !targetPhoneClean &&
+            textQuery &&
+            (st.id.toLowerCase() === textQuery || stNameLower.includes(textQuery))
+        );
+
+        if (phoneMatch || textMatch) {
+          const targetPhone = st.ownerPhone || st.contactPhone || "";
+          pushMatch({
+            id: st.id,
+            name: st.name,
+            phone: targetPhone,
+            roleLabel: "صاحب متجر",
+            roleType: "store_owner",
+            pin: st.ownerPin || "1234",
+            password: st.ownerPassword
+          });
+        }
+      });
+
+      // 3) Delivery Drivers / Captains (Local + Cloud + Server)
+      let deletedDriverIds: string[] = [];
+      try {
+        deletedDriverIds = JSON.parse(localStorage.getItem("tw_deleted_driver_ids") || "[]");
+      } catch {}
+
+      const driverMap = new Map<string, DriverMember>();
+      try {
+        const raw1 = localStorage.getItem("tw_drivers_list");
+        const raw2 = localStorage.getItem("tw_drivers");
+        const list1 = raw1 ? JSON.parse(raw1) : [];
+        const list2 = raw2 ? JSON.parse(raw2) : [];
+        const propList = propDriversList || [];
+        initialDrivers.forEach((d) => {
+          if (!deletedDriverIds.includes(d.id)) driverMap.set(d.id, d);
+        });
+        list2.forEach((d: DriverMember) => {
+          if (!deletedDriverIds.includes(d.id)) driverMap.set(d.id, d);
+        });
+        list1.forEach((d: DriverMember) => {
+          if (!deletedDriverIds.includes(d.id)) driverMap.set(d.id, d);
+        });
+        propList.forEach((d) => {
+          if (!deletedDriverIds.includes(d.id)) driverMap.set(d.id, d);
+        });
+      } catch {}
+
+      try {
+        const [cloudDrvRes, serverDrvRes] = await Promise.allSettled([
+          fetchDriversFromFirestore(),
+          fetchDriversFromServer()
+        ]);
+        if (cloudDrvRes.status === "fulfilled" && Array.isArray(cloudDrvRes.value)) {
+          cloudDrvRes.value.forEach((d) => {
+            if (!deletedDriverIds.includes(d.id)) driverMap.set(d.id, d);
+          });
+        }
+        if (serverDrvRes.status === "fulfilled" && Array.isArray(serverDrvRes.value)) {
+          serverDrvRes.value.forEach((d) => {
+            if (!deletedDriverIds.includes(d.id)) driverMap.set(d.id, d);
+          });
+        }
+      } catch {}
+
+      Array.from(driverMap.values()).forEach((d) => {
+        const dPhoneClean = cleanPhone(d.phone || "");
+        const dUserLower = (d.username || "").toLowerCase();
+        const dNameLower = (d.name || "").toLowerCase();
+
+        const phoneMatch = Boolean(targetPhoneClean && dPhoneClean === targetPhoneClean);
+        const textMatch = Boolean(
+          !targetPhoneClean &&
+            textQuery &&
+            ((dUserLower && dUserLower === textQuery) || dNameLower.includes(textQuery))
+        );
+
+        if (phoneMatch || textMatch) {
+          pushMatch({
+            id: d.id,
+            name: d.name,
+            phone: d.phone,
+            roleLabel: "كابتن توصيل",
+            roleType: "driver",
+            pin: d.pin || "1111",
+            username: d.username
+          });
+        }
+      });
+
+      // 4) Registered Customers (Local + Cloud)
+      let deletedCustPhones: string[] = [];
+      try {
+        deletedCustPhones = JSON.parse(localStorage.getItem("tw_deleted_customer_phones") || "[]");
+      } catch {}
+
+      const custMap = new Map<string, RegisteredCustomer>();
+      try {
+        const rawC = localStorage.getItem("tw_registered_customers");
+        const parsedC = rawC ? JSON.parse(rawC) : [];
+        [...initialCustomers, ...parsedC].forEach((c: RegisteredCustomer) => {
+          if (!deletedCustPhones.includes(cleanPhone(c.phone))) {
+            custMap.set(c.id || cleanPhone(c.phone), c);
+          }
+        });
+        const rawProfile =
+          localStorage.getItem("tw_customer_user") || localStorage.getItem("tw_user_profile");
+        if (rawProfile) {
+          const parsedP = JSON.parse(rawProfile);
+          if (parsedP?.phone && !deletedCustPhones.includes(cleanPhone(parsedP.phone))) {
+            const pKey = parsedP.id || cleanPhone(parsedP.phone);
+            if (!custMap.has(pKey)) {
+              custMap.set(pKey, {
+                id: parsedP.id || "cust_saved",
+                name: parsedP.name || "زبون متسوق",
+                phone: parsedP.phone,
+                pin: parsedP.pin || "1234",
+                password: parsedP.password || parsedP.pin || "1234",
+                totalOrdersCount: 0
+              });
+            }
+          }
+        }
+      } catch {}
+
+      try {
+        const cloudCusts = await fetchCustomersFromFirestore();
+        cloudCusts.forEach((c) => {
+          if (!deletedCustPhones.includes(cleanPhone(c.phone))) {
+            custMap.set(c.id || cleanPhone(c.phone), c);
+          }
+        });
+      } catch {}
+
+      Array.from(custMap.values()).forEach((c) => {
+        const cPhoneClean = cleanPhone(c.phone || "");
+        const cUserLower = (c.username || "").toLowerCase();
+        const cNameLower = (c.name || "").toLowerCase();
+
+        const phoneMatch = Boolean(targetPhoneClean && cPhoneClean === targetPhoneClean);
+        const textMatch = Boolean(
+          !targetPhoneClean &&
+            textQuery &&
+            ((cUserLower && cUserLower === textQuery) || cNameLower.includes(textQuery))
+        );
+
+        if (phoneMatch || textMatch) {
+          pushMatch({
+            id: c.id,
+            name: c.name,
+            phone: c.phone,
+            roleLabel: "حساب زبون",
+            roleType: "customer",
+            pin: c.pin || "1234",
+            password: c.password,
+            username: c.username
+          });
+        }
+      });
+
+      setRecoveryMatches(matches);
+      setSelectedRecoveryIndex(0);
+
+      if (matches.length === 0) {
+        setRecoveryError(
+          "⛔ لم يتم العثور على حساب مسجل بهذا الرقم أو الاسم. تأكد من رقم التلفون الصحيح ثم أعد المحاولة."
+        );
+      }
+    } finally {
+      setIsSearchingRecovery(false);
+    }
+  };
+
+  const handleOpenForgotPassword = () => {
+    const prefill = phoneInput.trim() || usernameInput.trim();
+    setRecoveryQueryInput(prefill);
+    setRecoveryError("");
+    setRecoverySentNotice("");
+    setShowForgotPassword(true);
+    if (prefill) {
+      lookupRecoveryAccount(phoneInput.trim(), usernameInput.trim());
+    } else {
+      setRecoveryMatches([]);
+    }
+  };
+
+  const handleSendRecoveryWhatsApp = (waType: "regular" | "business") => {
+    const target = recoveryMatches[selectedRecoveryIndex] || recoveryMatches[0];
+    if (!target || !target.phone) {
+      setRecoveryError("لا يوجد رقم هاتف مسجل لهذا الحساب.");
+      return;
+    }
+
+    const lines = [
+      "🔐 *استرجاع كلمة المرور - تطبيق توصيل*",
+      "",
+      `مرحباً *${target.name}* (${target.roleLabel})،`,
+      `بيانات الدخول الخاصة بحسابك المرتبط بالرقم: ${target.phone}`,
+      "",
+      `🔑 *رمز المرور (PIN):* ${target.pin}`
+    ];
+
+    if (target.password && target.password !== target.pin) {
+      lines.push(`🛡️ *كلمة المرور:* ${target.password}`);
+    }
+    if (target.username) {
+      lines.push(`👤 *اسم المستخدم:* ${target.username}`);
+    }
+    lines.push("", "يرجى حفظ الرسالة وعدم مشاركة كلمة المرور مع أي شخص.");
+
+    openWhatsApp({
+      phone: target.phone,
+      message: lines.join("\n"),
+      type: waType
+    });
+
+    setRecoverySentNotice(
+      `✅ تم فتح ${waType === "business" ? "واتساب الأعمال" : "واتساب العادي"} لإرسال كلمة السر إلى رقم صاحب الحساب (${target.phone}).`
+    );
+  };
+
+  // =========================================================================
   // 2. NEW REGISTRATION SUBMIT HANDLER (إنشاء حساب جديد)
   // =========================================================================
   const handleRegisterSubmit = (e: React.FormEvent) => {
@@ -1064,8 +1424,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           {/* Feedback Messages */}
           {errorMsg && (
-            <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-2xl text-xs font-black text-center animate-shake leading-relaxed">
-              {errorMsg}
+            <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-2xl text-xs font-black text-center animate-shake leading-relaxed space-y-2">
+              <p>{errorMsg}</p>
+              {authMode === "login" && (
+                <button
+                  type="button"
+                  onClick={handleOpenForgotPassword}
+                  className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-orange-50 text-orange-600 border border-orange-300 px-3 py-1.5 rounded-xl text-[11px] font-black shadow-xs transition-all cursor-pointer active:scale-95"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>هل نسيت كلمة السر؟ إرسال عبر الواتساب</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -1118,11 +1488,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               {/* Field 3: Password / PIN */}
               <div className="space-y-1">
-                <label className="text-xs font-black text-slate-800 flex items-center gap-1">
-                  <Lock className="w-3.5 h-3.5 text-orange-500" />
-                  <span>كلمة المرور / الباسوورد:</span>
-                  <span className="text-red-500">*</span>
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-black text-slate-800 flex items-center gap-1">
+                    <Lock className="w-3.5 h-3.5 text-orange-500" />
+                    <span>كلمة المرور / الباسوورد:</span>
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleOpenForgotPassword}
+                    className="text-[11px] font-black text-orange-600 hover:text-orange-700 underline underline-offset-2 cursor-pointer transition-colors"
+                  >
+                    هل نسيت كلمة السر؟
+                  </button>
+                </div>
                 <div className="relative">
                   <input
                     type={showPassword ? "text" : "password"}
@@ -1142,6 +1521,128 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Forgot Password WhatsApp Recovery Panel */}
+              {showForgotPassword && (
+                <div className="bg-amber-50/90 border-2 border-amber-300 rounded-2xl p-3.5 space-y-3 text-right shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
+                      <KeyRound className="w-4 h-4 text-orange-600 shrink-0" />
+                      <span>هل نسيت كلمة السر؟</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowForgotPassword(false)}
+                      className="text-[11px] font-black text-slate-500 hover:text-slate-800 px-2 py-0.5 rounded-lg bg-white/80 border border-amber-200 cursor-pointer"
+                    >
+                      إغلاق ✕
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] font-bold text-slate-600 leading-relaxed">
+                    أدخل رقم التلفون المسجل في الحساب لإرسال كلمة السر عبر واتساب العادي أو واتساب الأعمال إلى نفس رقم صاحب الحساب:
+                  </p>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="tel"
+                      value={recoveryQueryInput}
+                      onChange={(e) => setRecoveryQueryInput(e.target.value)}
+                      placeholder="09xxxxxxxx"
+                      className="flex-1 bg-white border border-amber-300 focus:border-orange-500 rounded-xl py-2 px-3 text-xs font-mono font-black outline-none text-slate-900 text-left"
+                      dir="ltr"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSearchingRecovery}
+                      onClick={() => lookupRecoveryAccount()}
+                      className="px-3 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-black transition-all cursor-pointer shrink-0 disabled:opacity-60"
+                    >
+                      {isSearchingRecovery ? "جارٍ البحث..." : "بحث 🔍"}
+                    </button>
+                  </div>
+
+                  {recoveryError && (
+                    <div className="bg-red-50 border border-red-200 text-red-700 p-2.5 rounded-xl text-[11px] font-black text-center leading-relaxed">
+                      {recoveryError}
+                    </div>
+                  )}
+
+                  {recoveryMatches.length > 0 && (
+                    <div className="bg-white border border-amber-200 rounded-xl p-3 space-y-2.5">
+                      {recoveryMatches.length > 1 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {recoveryMatches.map((m, idx) => (
+                            <button
+                              key={`${m.roleType}_${m.id}`}
+                              type="button"
+                              onClick={() => {
+                                setSelectedRecoveryIndex(idx);
+                                setRecoverySentNotice("");
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition-all ${
+                                selectedRecoveryIndex === idx
+                                  ? "bg-orange-500 text-white border-orange-500"
+                                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                              }`}
+                            >
+                              {m.roleLabel}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {(() => {
+                        const activeMatch =
+                          recoveryMatches[selectedRecoveryIndex] || recoveryMatches[0];
+                        return (
+                          <>
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <div>
+                                <p className="font-black text-slate-900">{activeMatch.name}</p>
+                                <p className="text-[11px] font-bold text-slate-500">
+                                  {activeMatch.roleLabel} • رقم صاحب الحساب:{" "}
+                                  <span className="font-mono text-slate-800" dir="ltr">
+                                    {activeMatch.phone}
+                                  </span>
+                                </p>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black shrink-0">
+                                جاهز للإرسال ✓
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleSendRecoveryWhatsApp("regular")}
+                                className="py-2.5 px-2 bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#128C7E] border border-[#25D366]/40 rounded-xl text-[11px] font-black transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5 text-[#25D366]" />
+                                <span>واتساب العادي 💬</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSendRecoveryWhatsApp("business")}
+                                className="py-2.5 px-2 bg-[#075E54]/15 hover:bg-[#075E54]/25 text-[#075E54] border border-[#075E54]/40 rounded-xl text-[11px] font-black transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5 text-[#075E54]" />
+                                <span>واتساب الأعمال 💼</span>
+                              </button>
+                            </div>
+                          </>
+                        );
+                      })()}
+
+                      {recoverySentNotice && (
+                        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-2 rounded-xl text-[11px] font-black text-center leading-relaxed">
+                          {recoverySentNotice}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Submit Button */}
               <button

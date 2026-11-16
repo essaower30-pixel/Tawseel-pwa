@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { Shield, Lock, Eye, EyeOff, X, KeyRound, AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
+import { Shield, Lock, Eye, EyeOff, X, KeyRound, AlertTriangle, RefreshCw, MessageSquare, MessageCircle } from "lucide-react";
 import { playOrderAlertSound } from "../utils/soundNotifications";
+import { openWhatsApp } from "../utils/whatsapp";
+import { fetchStaffFromFirestore } from "../services/firebaseService";
 import { StaffPermission } from "../types";
 
 interface ManagerSecretAuthModalProps {
@@ -28,6 +30,14 @@ export const ManagerSecretAuthModal: React.FC<ManagerSecretAuthModalProps> = ({
   const [isLocked, setIsLocked] = useState(false);
   const [lockRemaining, setLockRemaining] = useState(0);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [showForgotRecovery, setShowForgotRecovery] = useState(false);
+  const [managerRecoveryInfo, setManagerRecoveryInfo] = useState<{
+    name: string;
+    phone: string;
+    pin: string;
+    password?: string;
+  } | null>(null);
+  const [isLoadingRecovery, setIsLoadingRecovery] = useState(false);
 
   // Check lockout on mount
   useEffect(() => {
@@ -169,6 +179,72 @@ export const ManagerSecretAuthModal: React.FC<ManagerSecretAuthModalProps> = ({
     }, 400);
   };
 
+  const handleOpenManagerRecovery = async () => {
+    setShowForgotRecovery(true);
+    setIsLoadingRecovery(true);
+    try {
+      const masterPass = localStorage.getItem("tw_admin_secure_password") || "Admin@Tawseel2026#";
+      let managerPin = "1234";
+      let managerName = "المدير العام (أبو أحمد)";
+      let managerPhone = "0991234567";
+      let managerPass = masterPass;
+
+      try {
+        const rawStaff = localStorage.getItem("tw_staff_members");
+        if (rawStaff) {
+          const list = JSON.parse(rawStaff);
+          const mgr = Array.isArray(list) ? list.find((s: any) => s.role === "manager") : null;
+          if (mgr) {
+            if (mgr.pin) managerPin = mgr.pin;
+            if (mgr.name) managerName = mgr.name;
+            if (mgr.phone) managerPhone = mgr.phone;
+            if (mgr.password) managerPass = mgr.password;
+          }
+        }
+      } catch {}
+
+      try {
+        const cloudStaff = await fetchStaffFromFirestore();
+        const cloudMgr = cloudStaff.find((s) => s.role === "manager");
+        if (cloudMgr) {
+          if (cloudMgr.pin) managerPin = cloudMgr.pin;
+          if (cloudMgr.name) managerName = cloudMgr.name;
+          if (cloudMgr.phone) managerPhone = cloudMgr.phone;
+          if (cloudMgr.password) managerPass = cloudMgr.password;
+        }
+      } catch {}
+
+      setManagerRecoveryInfo({
+        name: managerName,
+        phone: managerPhone,
+        pin: managerPin,
+        password: managerPass
+      });
+    } finally {
+      setIsLoadingRecovery(false);
+    }
+  };
+
+  const sendManagerRecoveryWhatsApp = (waType: "regular" | "business") => {
+    if (!managerRecoveryInfo?.phone) return;
+    const lines = [
+      "🔐 *استرجاع كلمة المرور - بوابة المدير العام (تطبيق توصيل)*",
+      "",
+      `مرحباً *${managerRecoveryInfo.name}*،`,
+      `بيانات الدخول لحساب الإدارة المرتبط بالرقم: ${managerRecoveryInfo.phone}`,
+      "",
+      `🔑 *رمز المرور (PIN):* ${managerRecoveryInfo.pin}`
+    ];
+    if (managerRecoveryInfo.password && managerRecoveryInfo.password !== managerRecoveryInfo.pin) {
+      lines.push(`🛡️ *كلمة المرور:* ${managerRecoveryInfo.password}`);
+    }
+    openWhatsApp({
+      phone: managerRecoveryInfo.phone,
+      message: lines.join("\n"),
+      type: waType
+    });
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto selection:bg-amber-500 selection:text-slate-950 font-sans"
@@ -261,6 +337,63 @@ export const ManagerSecretAuthModal: React.FC<ManagerSecretAuthModalProps> = ({
             {errorMsg && (
               <div className="bg-red-950/80 border border-red-500/80 text-red-200 p-2.5 rounded-xl text-xs font-black text-center animate-shake leading-snug">
                 {errorMsg}
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleOpenManagerRecovery}
+                className="text-[11px] font-black text-amber-400 hover:text-amber-300 underline underline-offset-2 cursor-pointer"
+              >
+                هل نسيت كلمة السر؟ إرسال عبر الواتساب
+              </button>
+            </div>
+
+            {showForgotRecovery && (
+              <div className="bg-slate-950/90 border border-amber-500/50 rounded-2xl p-3 space-y-2.5 text-right">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-black text-amber-300">استرجاع كلمة سر المدير العام</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotRecovery(false)}
+                    className="text-[10px] font-black text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    إغلاق ✕
+                  </button>
+                </div>
+                {isLoadingRecovery ? (
+                  <p className="text-[11px] text-slate-300 font-bold text-center py-1">
+                    جارٍ التحقق من رقم حساب المدير...
+                  </p>
+                ) : managerRecoveryInfo ? (
+                  <>
+                    <p className="text-[11px] text-slate-300 font-bold leading-relaxed">
+                      سيتم إرسال بيانات الدخول إلى رقم المدير المسجل:{" "}
+                      <span className="font-mono text-amber-300" dir="ltr">
+                        {managerRecoveryInfo.phone}
+                      </span>
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => sendManagerRecoveryWhatsApp("regular")}
+                        className="py-2 px-2 bg-[#25D366]/20 hover:bg-[#25D366]/30 text-emerald-300 border border-[#25D366]/40 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>واتساب العادي 💬</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => sendManagerRecoveryWhatsApp("business")}
+                        className="py-2 px-2 bg-emerald-900/50 hover:bg-emerald-800/60 text-emerald-200 border border-emerald-500/40 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>واتساب الأعمال 💼</span>
+                      </button>
+                    </div>
+                  </>
+                ) : null}
               </div>
             )}
 
