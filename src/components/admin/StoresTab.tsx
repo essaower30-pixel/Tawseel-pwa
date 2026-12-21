@@ -42,6 +42,7 @@ import { matchesArabicSearch } from "../../utils/arabicSearch";
 import { CategoryManagerModal, detectIconFromName, POPULAR_CATEGORY_PRESETS } from "./CategoryManagerModal";
 import { AVAILABLE_CATEGORY_ICONS, CategoryIcon } from "../CategoryIcon";
 import { StoreBroadcastModal } from "./StoreBroadcastModal";
+import { OffersTickerManagerModal } from "./OffersTickerManagerModal";
 
 interface StoresTabProps {
   stores: Store[];
@@ -81,6 +82,8 @@ export const StoresTab: React.FC<StoresTabProps> = ({
   currency
 }) => {
   const [showBroadcastModal, setShowBroadcastModal] = useState(false);
+  const [showTickerModal, setShowTickerModal] = useState(false);
+  const [tickerTargetStoreId, setTickerTargetStoreId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCat, setSelectedCat] = useState("all");
   const [approvalFilter, setApprovalFilter] = useState<"all" | "approved" | "pending">("all");
@@ -99,6 +102,7 @@ export const StoresTab: React.FC<StoresTabProps> = ({
   const [workingHours, setWorkingHours] = useState("09:00 ص - 11:00 م");
   const [status, setStatus] = useState<"open" | "closed">("open");
   const [featuredProduct, setFeaturedProduct] = useState("");
+  const [tickerAnnouncement, setTickerAnnouncement] = useState("");
 
   // Owner on behalf of store registration fields
   const [ownerName, setOwnerName] = useState("");
@@ -175,6 +179,7 @@ export const StoresTab: React.FC<StoresTabProps> = ({
     // Generate random 4 digit PIN
     const randomPin = Math.floor(1000 + Math.random() * 9000).toString();
     setOwnerPin(randomPin);
+    setTickerAnnouncement("");
     setAdminAssisted(assisted);
     setShowStoreModal(true);
   };
@@ -202,6 +207,7 @@ export const StoresTab: React.FC<StoresTabProps> = ({
     setOwnerName(st.ownerName || "");
     setOwnerPhone(st.ownerPhone || st.contactPhone || "");
     setOwnerPin(st.ownerPin || "1234");
+    setTickerAnnouncement(st.tickerAnnouncement || "");
     setAdminAssisted(st.isApproved ?? true);
     setShowStoreModal(true);
   };
@@ -230,6 +236,7 @@ export const StoresTab: React.FC<StoresTabProps> = ({
     const finalRating = isNaN(parsedRating) ? 0 : Math.max(0, Math.min(5, parsedRating));
 
     const storePayload: Store = {
+      ...(editingStore || {}),
       id: editingStore ? editingStore.id : "store_" + Date.now(),
       name: name.trim(),
       category,
@@ -237,7 +244,7 @@ export const StoresTab: React.FC<StoresTabProps> = ({
       rating: finalRating,
       deliveryTime,
       deliveryFee: finalDeliveryFee,
-      locationNode: "center",
+      locationNode: editingStore?.locationNode || "center",
       contactPhone: contactPhone || ownerPhone || "0991234567",
       description: finalDesc,
       workingHours,
@@ -246,7 +253,8 @@ export const StoresTab: React.FC<StoresTabProps> = ({
       ownerName: ownerName.trim() || undefined,
       ownerPhone: ownerPhone.trim() || contactPhone.trim() || undefined,
       ownerPin: ownerPin.trim() || "1234",
-      isApproved: true
+      isApproved: editingStore ? (editingStore.isApproved ?? true) : true,
+      tickerAnnouncement: tickerAnnouncement.trim()
     };
 
     if (editingStore) {
@@ -382,6 +390,24 @@ export const StoresTab: React.FC<StoresTabProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex items-center flex-wrap gap-2 w-full lg:w-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setTickerTargetStoreId(null);
+                setShowTickerModal(true);
+              }}
+              className="w-full sm:w-auto py-2.5 px-3.5 bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-xs rounded-2xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-95 border border-orange-500/50"
+              title="إضافة أو تعديل أو إلغاء عروض المتاجر في الشريط المتحرك"
+            >
+              <Sparkles className="w-4 h-4 text-orange-400 shrink-0" />
+              <span>إدارة شريط العروض</span>
+              {stores.filter((s) => s.tickerAnnouncement?.trim() && s.isApproved !== false).length > 0 && (
+                <span className="text-[10px] bg-orange-500 text-white font-black px-1.5 py-0.2 rounded-full">
+                  {stores.filter((s) => s.tickerAnnouncement?.trim() && s.isApproved !== false).length}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setShowBroadcastModal(true)}
@@ -752,6 +778,51 @@ export const StoresTab: React.FC<StoresTabProps> = ({
                     <span>بطاقة الدخول والـ PIN</span>
                   </button>
                 </div>
+
+                {/* Inline Ticker Offer Status / Quick Action */}
+                {st.tickerAnnouncement?.trim() ? (
+                  <div className="mt-2 bg-slate-950 text-white rounded-xl p-2 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <Megaphone className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                      <span className="font-bold truncate text-slate-100">
+                        {st.tickerAnnouncement}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTickerTargetStoreId(st.id);
+                          setShowTickerModal(true);
+                        }}
+                        className="px-2 py-0.5 rounded-lg bg-orange-500/20 hover:bg-orange-500/40 text-orange-300 font-black cursor-pointer transition-colors"
+                        title="تعديل عرض المتجر في الشريط"
+                      >
+                        تعديل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateStore({ ...st, tickerAnnouncement: "" })}
+                        className="px-2 py-0.5 rounded-lg bg-red-500/20 hover:bg-red-500/40 text-red-300 font-black cursor-pointer transition-colors"
+                        title="إلغاء عرض المتجر من الشريط"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTickerTargetStoreId(st.id);
+                      setShowTickerModal(true);
+                    }}
+                    className="mt-2 w-full py-1.5 px-2.5 bg-slate-50 hover:bg-orange-50 text-slate-500 hover:text-orange-700 border border-dashed border-slate-200 hover:border-orange-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <Megaphone className="w-3 h-3" />
+                    <span>إضافة عرض لهذا المتجر في الشريط</span>
+                  </button>
+                )}
               </div>
 
               {/* Action Buttons */}
@@ -1162,6 +1233,29 @@ export const StoresTab: React.FC<StoresTabProps> = ({
               </div>
 
               <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-slate-700">عرض شريط العروض المتحرك (اختياري):</label>
+                  {tickerAnnouncement.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setTickerAnnouncement("")}
+                      className="text-[11px] font-black text-red-600 hover:text-red-700 cursor-pointer"
+                    >
+                      إلغاء العرض
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  rows={2}
+                  maxLength={180}
+                  value={tickerAnnouncement}
+                  onChange={(e) => setTickerAnnouncement(e.target.value)}
+                  placeholder="اتركه فارغاً لعدم إظهار عرض لهذا المتجر في الشريط..."
+                  className="w-full py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-orange-500 resize-none"
+                />
+              </div>
+
+              <div>
                 <label className="block font-bold mb-1 text-slate-700">حالة فتح المتجر:</label>
                 <div className="flex gap-4">
                   <label className="flex items-center gap-2 cursor-pointer">
@@ -1322,6 +1416,18 @@ export const StoresTab: React.FC<StoresTabProps> = ({
         onSendBroadcast={onSendBroadcast}
         onDeleteBroadcast={onDeleteBroadcast}
         onResendBroadcast={onResendBroadcast}
+      />
+
+      {/* Offers Ticker Management Modal (Add / Edit / One-Click Remove per Store) */}
+      <OffersTickerManagerModal
+        isOpen={showTickerModal}
+        onClose={() => {
+          setShowTickerModal(false);
+          setTickerTargetStoreId(null);
+        }}
+        stores={stores}
+        initialStoreId={tickerTargetStoreId}
+        onUpdateStore={onUpdateStore}
       />
     </div>
   );

@@ -173,7 +173,8 @@ import {
   subscribeToCraftsmen,
   subscribeToDriverServices,
   saveDriverServiceToFirestore,
-  deleteDriverServiceFromFirestore
+  deleteDriverServiceFromFirestore,
+  saveStaffToFirestore
 } from "./services/firebaseService";
 import { testFirestoreConnection } from "./firebase";
 import { CategoryIcon } from "./components/CategoryIcon";
@@ -788,8 +789,40 @@ export default function App() {
     setUserProfile(updatedProfile);
     localStorage.setItem("tw_user_profile", JSON.stringify(updatedProfile));
     localStorage.setItem("tw_customer_user", JSON.stringify(updatedProfile));
+    if (updatedProfile.phone) {
+      localStorage.setItem("tw_remembered_phone", updatedProfile.phone);
+    }
+    if (updatedProfile.name) {
+      localStorage.setItem("tw_remembered_name", updatedProfile.name);
+    }
+
+    if (userRole === "admin") {
+      if (updatedProfile.phone) {
+        localStorage.setItem("tw_saved_staff_phone", updatedProfile.phone);
+      }
+      try {
+        const rawStaff = localStorage.getItem("tw_staff_members");
+        if (rawStaff) {
+          const parsedStaff = JSON.parse(rawStaff);
+          const targetId = updatedProfile.staffId || localStorage.getItem("tw_active_staff_id") || "staff_1";
+          const targetRec = Array.isArray(parsedStaff)
+            ? parsedStaff.find((s: any) => s.id === targetId || (targetId === "staff_1" && s.role === "manager"))
+            : null;
+          if (targetRec) {
+            saveStaffToFirestore(targetRec).catch(() => {});
+          }
+        }
+      } catch {}
+    }
+
+    if (userRole === "customer") {
+      if (updatedProfile.phone) localStorage.setItem("tw_saved_customer_phone", updatedProfile.phone);
+      if (updatedProfile.name) localStorage.setItem("tw_saved_customer_name", updatedProfile.name);
+    }
 
     if (userRole === "driver" || extraData?.driverVehicle) {
+      if (updatedProfile.phone) localStorage.setItem("tw_saved_driver_phone", updatedProfile.phone);
+      if (updatedProfile.name) localStorage.setItem("tw_saved_driver_name", updatedProfile.name);
       setDriversList((prev) => {
         const next = prev.map((d) =>
           d.phone === updatedProfile.phone || d.name === updatedProfile.name
@@ -809,6 +842,8 @@ export default function App() {
     }
 
     if (userRole === "store_owner" || extraData?.storeName) {
+      if (updatedProfile.phone) localStorage.setItem("tw_saved_store_phone", updatedProfile.phone);
+      if (updatedProfile.name) localStorage.setItem("tw_saved_store_name", updatedProfile.name);
       setStores((prev) => {
         const next = prev.map((s) =>
           s.id === currentStoreId || s.ownerPhone === updatedProfile.phone
@@ -2182,6 +2217,26 @@ export default function App() {
         title: "تم تعليق اعتماد المتجر ⏳",
         message: `تم إلغاء تفعيل متجر "${sanitizedStore.name}" وإخفاؤه عن الزبائن لحين المراجعة.`,
         type: "warning"
+      });
+    } else if (
+      prevStore &&
+      (prevStore.tickerAnnouncement || "").trim() !== (sanitizedStore.tickerAnnouncement || "").trim() &&
+      !(sanitizedStore.tickerAnnouncement || "").trim()
+    ) {
+      addToastNotification({
+        title: "تم إلغاء العرض من الشريط",
+        message: `تم حذف عرض متجر "${sanitizedStore.name}" من شريط العروض المتحرك.`,
+        type: "warning"
+      });
+    } else if (
+      prevStore &&
+      (prevStore.tickerAnnouncement || "").trim() !== (sanitizedStore.tickerAnnouncement || "").trim() &&
+      Boolean((sanitizedStore.tickerAnnouncement || "").trim())
+    ) {
+      addToastNotification({
+        title: "تم تحديث شريط العروض",
+        message: `يظهر الآن عرض متجر "${sanitizedStore.name}" في شريط العروض للزبائن.`,
+        type: "success"
       });
     } else if (prevStore && JSON.stringify(prevStore) !== JSON.stringify(sanitizedStore)) {
       addToastNotification({

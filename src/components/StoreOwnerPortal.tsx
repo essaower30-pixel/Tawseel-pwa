@@ -205,6 +205,10 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
   const [tickerMessage, setTickerMessage] = useState(currentStore.tickerAnnouncement || "");
   const [tickerSavedSuccess, setTickerSavedSuccess] = useState(false);
 
+  useEffect(() => {
+    setTickerMessage(currentStore.tickerAnnouncement || "");
+  }, [currentStore.id, currentStore.tickerAnnouncement]);
+
   const handleSaveTickerMessage = (msgToSave?: string) => {
     const finalMsg = msgToSave !== undefined ? msgToSave : tickerMessage;
     setTickerMessage(finalMsg);
