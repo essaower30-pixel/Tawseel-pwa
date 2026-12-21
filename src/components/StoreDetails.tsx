@@ -14,6 +14,12 @@ import { CustomStoreOrderModal } from "./CustomStoreOrderModal";
 import { StoreReviewModal } from "./StoreReviewModal";
 import { openWhatsApp, formatWhatsAppPhone } from "../utils/whatsapp";
 import { matchesArabicSearch } from "../utils/arabicSearch";
+import {
+  getCartItemPricing,
+  getEffectiveProductPricing,
+  getEffectiveSizePricing,
+  getStoreDiscountPercent
+} from "../utils/pricing";
 
 interface StoreDetailsProps {
   store: Store;
@@ -194,16 +200,21 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
     return 0;
   }, []);
 
-  // Compute safe non-locking price range across all products & their sizes
+  const storeDiscountPercent = useMemo(() => getStoreDiscountPercent(store), [store]);
+
+  // Compute safe non-locking price range across all products & their sizes (using effective discounted prices)
   const storePriceRange = useMemo(() => {
     if (allStoreProducts.length === 0) return { min: 0, max: 10000 };
     const allPrices: number[] = [];
     allStoreProducts.forEach((p) => {
-      const base = parseItemPrice(p.price);
+      const base = getEffectiveProductPricing(
+        { ...p, price: parseItemPrice(p.price) },
+        store
+      ).finalPrice;
       if (base > 0) allPrices.push(base);
       if (p.sizes && p.sizes.length > 0) {
         p.sizes.forEach((s) => {
-          const sPrice = parseItemPrice(s.price);
+          const sPrice = getEffectiveSizePricing(parseItemPrice(s.price), p, store).finalPrice;
           if (sPrice > 0) allPrices.push(sPrice);
         });
       }
@@ -218,7 +229,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
     const safeMax = minVal === maxVal ? Math.max(minVal + 1000, Math.ceil(minVal * 1.5)) : maxVal;
 
     return { min: safeMin, max: safeMax };
-  }, [allStoreProducts, parseItemPrice]);
+  }, [allStoreProducts, parseItemPrice, store]);
 
   const minStorePrice = storePriceRange.min;
   const maxStorePrice = storePriceRange.max;
@@ -264,32 +275,35 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
     return Math.min(100, Math.max(0, pct));
   }, [currentMaxPrice, minStorePrice, maxStorePrice]);
 
-  // Filtered & Sorted products (accurate matching on product price and options)
+  // Filtered & Sorted products (accurate matching on effective discounted price and options)
   const storeProducts = useMemo(() => {
     return allStoreProducts
       .filter((p) => {
         const prodText = `${p.name} ${p.description || ""} ${p.category || ""}`;
         const matchesSearch = matchesArabicSearch(prodText, searchQuery);
 
-        // Price check: considers base price or cheapest size option
-        const basePrice = parseItemPrice(p.price);
+        // Price check: considers effective discounted base price or cheapest size option
+        const basePrice = getEffectiveProductPricing(
+          { ...p, price: parseItemPrice(p.price) },
+          store
+        ).finalPrice;
         const minSizePrice = p.sizes && p.sizes.length > 0
-          ? Math.min(...p.sizes.map((s) => parseItemPrice(s.price)))
+          ? Math.min(...p.sizes.map((s) => getEffectiveSizePricing(parseItemPrice(s.price), p, store).finalPrice))
           : basePrice;
         const effectiveItemPrice = Math.min(basePrice, minSizePrice);
         const matchesPrice = maxPriceFilter === null ? true : effectiveItemPrice <= maxPriceFilter;
 
-        const matchesOffers = onlyOffers ? !!p.isOffer : true;
+        const matchesOffers = onlyOffers ? (!!p.isOffer || storeDiscountPercent > 0) : true;
         return matchesSearch && matchesPrice && matchesOffers;
       })
       .sort((a, b) => {
-        const priceA = parseItemPrice(a.price);
-        const priceB = parseItemPrice(b.price);
+        const priceA = getEffectiveProductPricing({ ...a, price: parseItemPrice(a.price) }, store).finalPrice;
+        const priceB = getEffectiveProductPricing({ ...b, price: parseItemPrice(b.price) }, store).finalPrice;
         if (sortBy === "price_asc") return priceA - priceB;
         if (sortBy === "price_desc") return priceB - priceA;
         return 0;
       });
-  }, [allStoreProducts, searchQuery, maxPriceFilter, onlyOffers, sortBy, parseItemPrice]);
+  }, [allStoreProducts, searchQuery, maxPriceFilter, onlyOffers, sortBy, parseItemPrice, store, storeDiscountPercent]);
 
   const getProductCountInCart = (productId: string) => {
     return cartItems
@@ -342,11 +356,11 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
     }
   };
 
-  const calculateCustomPrice = () => {
-    if (!selectedProduct) return 0;
-    const base = selectedSize ? selectedSize.price : selectedProduct.price;
-    const additionsTotal = selectedAdditions.reduce((sum, a) => sum + a.price, 0);
-    return base + additionsTotal;
+  const calculateCustomPricing = () => {
+    if (!selectedProduct) {
+      return { originalTotalItemPrice: 0, totalItemPrice: 0, hasDiscount: false, discountPercent: 0 };
+    }
+    return getCartItemPricing(selectedProduct, store, selectedSize || undefined, selectedAdditions);
   };
 
   const isPharmacy = store.category === "pharmacies" || store.id === "store_shifa" || store.name.includes("صيدل");
@@ -792,8 +806,29 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
               </div>
             </div>
           ) : (
-            /* Regular Stores Content: Search/Filters + Products Grid + Custom Order at Bottom */
+            /* Regular Stores Content: Store Discount Banner + Search/Filters + Products Grid + Custom Order at Bottom */
             <>
+      {storeDiscountPercent > 0 && (
+        <div className="bg-gradient-to-l from-red-600 via-orange-600 to-amber-500 text-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 shadow-md border border-red-400/50 flex items-center justify-between gap-3 text-right">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center font-black text-xs sm:text-sm shrink-0">
+              {storeDiscountPercent}%
+            </div>
+            <div className="min-w-0">
+              <h4 className="font-black text-xs sm:text-sm leading-snug">
+                خصم خاص {storeDiscountPercent}% على جميع منتجات المتجر!
+              </h4>
+              <p className="text-[11px] font-bold text-white/90 truncate">
+                {store.tickerAnnouncement?.trim() || "تظهر أسعار جميع المنتجات قبل وبعد الخصم وتُحسب تلقائياً في السلة"}
+              </p>
+            </div>
+          </div>
+          <span className="hidden sm:inline-flex items-center gap-1 bg-white text-red-700 text-[11px] font-black px-3 py-1 rounded-full shrink-0 shadow-xs">
+            مفعّل الآن
+          </span>
+        </div>
+      )}
+
       {/* Search & Price Filter Controls */}
       <div className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
@@ -1154,12 +1189,17 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
             const count = getProductCountInCart(product.id);
             const hasOptions = (product.sizes && product.sizes.length > 0) || (product.additions && product.additions.length > 0);
             const isOutOfStock = product.isAvailable === false || product.inStock === false || (product.stock !== undefined && product.stock <= 0);
+            const pricing = getEffectiveProductPricing({ ...product, price: parseItemPrice(product.price) }, store);
 
             return (
               <div
                 key={product.id}
                 className={`bg-white rounded-2xl sm:rounded-3xl p-2 sm:p-3.5 border shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-2 relative text-right ${
-                  isOutOfStock ? "border-slate-200 bg-slate-50/70 opacity-90" : "border-slate-200/80"
+                  isOutOfStock
+                    ? "border-slate-200 bg-slate-50/70 opacity-90"
+                    : pricing.hasDiscount
+                    ? "border-red-200 ring-1 ring-red-100"
+                    : "border-slate-200/80"
                 }`}
               >
                 {/* Badges */}
@@ -1169,9 +1209,9 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                       نفذت الكمية ❌
                     </span>
                   )}
-                  {!isOutOfStock && product.isOffer && (
-                    <span className="bg-red-500 text-white text-[8px] sm:text-[10px] font-black px-1.5 sm:px-2 py-0.5 rounded-full shadow-xs">
-                      {product.offerLabel || "عرض خاص"}
+                  {!isOutOfStock && (pricing.hasDiscount || product.isOffer) && (
+                    <span className="bg-red-600 text-white text-[9px] sm:text-[10px] font-black px-2 py-0.5 rounded-full shadow-md">
+                      {pricing.badgeLabel || product.offerLabel || "عرض خاص"}
                     </span>
                   )}
                 </div>
@@ -1224,16 +1264,21 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
 
                 <div className="pt-2 border-t border-slate-200 flex flex-col xs:flex-row items-start xs:items-center justify-between gap-1.5">
                   <div className="min-w-0">
+                    {pricing.hasDiscount && pricing.originalPrice && (
+                      <div className="flex items-center gap-1 flex-wrap mb-0.5">
+                        <span className="text-[10px] sm:text-xs text-slate-400 font-bold line-through">
+                          {pricing.originalPrice.toLocaleString()} ل.س
+                        </span>
+                        <span className="text-[8px] sm:text-[9px] font-black text-red-700 bg-red-50 border border-red-200 px-1 py-0.2 rounded">
+                          -{pricing.discountPercent}%
+                        </span>
+                      </div>
+                    )}
                     <div className="flex items-baseline gap-1">
-                      <span className="text-xs sm:text-sm md:text-base font-black text-slate-950">
-                        {product.price.toLocaleString()} <span className="text-[9px] sm:text-[10px] text-slate-950 font-black">ل.س</span>
+                      <span className={`text-xs sm:text-sm md:text-base font-black ${pricing.hasDiscount ? "text-red-600" : "text-slate-950"}`}>
+                        {pricing.finalPrice.toLocaleString()} <span className={`text-[9px] sm:text-[10px] font-black ${pricing.hasDiscount ? "text-red-600" : "text-slate-950"}`}>ل.س</span>
                       </span>
                     </div>
-                    {product.originalPrice && (
-                      <span className="text-[9px] sm:text-[10px] text-slate-500 font-bold line-through block">
-                        {product.originalPrice.toLocaleString()} ل.س
-                      </span>
-                    )}
                     {product.unit && <span className="text-[9px] sm:text-[10px] text-slate-900 font-black block mt-0.5">{product.unit}</span>}
                   </div>
 
@@ -1897,21 +1942,31 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                 <div className="space-y-2">
                   <label className="text-xs font-black text-black block">اختر الحجم:</label>
                   <div className="grid grid-cols-3 gap-2">
-                    {selectedProduct.sizes.map((sz) => (
-                      <button
-                        key={sz.name}
-                        type="button"
-                        onClick={() => setSelectedSize(sz)}
-                        className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex flex-col items-center gap-1 ${
-                          selectedSize?.name === sz.name
-                            ? "bg-orange-50 border-orange-500 text-orange-700 shadow-xs font-black"
-                            : "border-slate-200 text-black hover:bg-slate-50 font-bold"
-                        }`}
-                      >
-                        <span className="font-black">{sz.name}</span>
-                        <span className="font-black text-black">{sz.price} ل.س</span>
-                      </button>
-                    ))}
+                    {selectedProduct.sizes.map((sz) => {
+                      const szPricing = getEffectiveSizePricing(sz.price, selectedProduct, store);
+                      return (
+                        <button
+                          key={sz.name}
+                          type="button"
+                          onClick={() => setSelectedSize(sz)}
+                          className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
+                            selectedSize?.name === sz.name
+                              ? "bg-orange-50 border-orange-500 text-orange-700 shadow-xs font-black"
+                              : "border-slate-200 text-black hover:bg-slate-50 font-bold"
+                          }`}
+                        >
+                          <span className="font-black">{sz.name}</span>
+                          {szPricing.hasDiscount && szPricing.originalPrice && (
+                            <span className="text-[9px] text-slate-400 line-through font-bold">
+                              {szPricing.originalPrice.toLocaleString()} ل.س
+                            </span>
+                          )}
+                          <span className={`font-black ${szPricing.hasDiscount ? "text-red-600" : "text-black"}`}>
+                            {szPricing.finalPrice.toLocaleString()} ل.س
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1952,11 +2007,23 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
               )}
 
               {/* Modal Footer */}
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] text-slate-400 block font-bold">السعر النهائي</span>
-                  <span className="text-lg font-black text-slate-900">{calculateCustomPrice()} ل.س</span>
-                </div>
+              {(() => {
+                const customPricing = calculateCustomPricing();
+                return (
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] text-slate-400 block font-bold">السعر النهائي</span>
+                      <div className="flex items-baseline gap-1.5">
+                        <span className={`text-lg font-black ${customPricing.hasDiscount ? "text-red-600" : "text-slate-900"}`}>
+                          {customPricing.totalItemPrice.toLocaleString()} ل.س
+                        </span>
+                        {customPricing.hasDiscount && (
+                          <span className="text-xs font-bold text-slate-400 line-through">
+                            {customPricing.originalTotalItemPrice.toLocaleString()} ل.س
+                          </span>
+                        )}
+                      </div>
+                    </div>
                 <button
                   type="button"
                   onClick={confirmCustomizationAdd}
@@ -1964,7 +2031,9 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                 >
                   تأكيد وإضافة للسلة
                 </button>
-              </div>
+                  </div>
+                );
+              })()}
             </motion.div>
           </div>
         )}

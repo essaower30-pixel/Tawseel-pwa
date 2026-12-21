@@ -8,9 +8,15 @@ import {
   CheckCircle2,
   Sparkles,
   Plus,
-  AlertCircle
+  AlertCircle,
+  Percent
 } from "lucide-react";
 import { Store } from "../../types";
+import {
+  extractDiscountPercentFromText,
+  getStoreDiscountPercent,
+  normalizeDiscountPercent
+} from "../../utils/pricing";
 
 interface OffersTickerManagerModalProps {
   isOpen: boolean;
@@ -28,6 +34,8 @@ const TICKER_PRESETS = [
   "وصول تشكيلة جديدة ومميزة بأسعار خاصة! ✨"
 ];
 
+const QUICK_DISCOUNT_VALUES = [0, 10, 15, 20, 25, 30, 50];
+
 export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> = ({
   isOpen,
   onClose,
@@ -37,12 +45,34 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
 }) => {
   const [selectedStoreId, setSelectedStoreId] = useState<string>("");
   const [message, setMessage] = useState<string>("");
+  const [discountInput, setDiscountInput] = useState<string>("");
+  const [discountTouched, setDiscountTouched] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "removed"; text: string } | null>(null);
 
   const activeOfferStores = useMemo(
-    () => stores.filter((st) => st.tickerAnnouncement && st.tickerAnnouncement.trim() !== ""),
+    () =>
+      stores.filter(
+        (st) =>
+          (st.tickerAnnouncement && st.tickerAnnouncement.trim() !== "") ||
+          getStoreDiscountPercent(st) > 0
+      ),
     [stores]
   );
+
+  const syncStoreFields = (st?: Store | null) => {
+    if (!st) {
+      setSelectedStoreId("");
+      setMessage("");
+      setDiscountInput("");
+      setDiscountTouched(false);
+      return;
+    }
+    setSelectedStoreId(st.id);
+    setMessage(st.tickerAnnouncement || "");
+    const pct = getStoreDiscountPercent(st);
+    setDiscountInput(pct > 0 ? String(pct) : "");
+    setDiscountTouched(typeof st.discountPercent === "number");
+  };
 
   // Sync initial selection when modal opens
   useEffect(() => {
@@ -54,21 +84,18 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
       activeOfferStores[0] ||
       stores[0];
 
-    if (targetStore) {
-      setSelectedStoreId(targetStore.id);
-      setMessage(targetStore.tickerAnnouncement || "");
-    } else {
-      setSelectedStoreId("");
-      setMessage("");
-    }
+    syncStoreFields(targetStore);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialStoreId]);
 
   if (!isOpen) return null;
 
   const selectedStore = stores.find((s) => s.id === selectedStoreId) || null;
+  const parsedDiscount = normalizeDiscountPercent(discountInput);
   const hasExistingOffer = Boolean(
-    selectedStore?.tickerAnnouncement && selectedStore.tickerAnnouncement.trim() !== ""
+    selectedStore &&
+      ((selectedStore.tickerAnnouncement && selectedStore.tickerAnnouncement.trim() !== "") ||
+        getStoreDiscountPercent(selectedStore) > 0)
   );
 
   const showTempFeedback = (type: "success" | "removed", text: string) => {
@@ -79,48 +106,85 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
   };
 
   const handleSelectStoreChange = (nextId: string) => {
-    setSelectedStoreId(nextId);
     const st = stores.find((s) => s.id === nextId);
-    setMessage(st?.tickerAnnouncement || "");
+    syncStoreFields(st);
     setFeedback(null);
   };
 
   const handleEditStoreOffer = (st: Store) => {
-    setSelectedStoreId(st.id);
-    setMessage(st.tickerAnnouncement || "");
+    syncStoreFields(st);
     setFeedback(null);
+  };
+
+  const handleMessageChange = (nextText: string) => {
+    setMessage(nextText);
+    if (!discountTouched) {
+      const detected = extractDiscountPercentFromText(nextText);
+      setDiscountInput(detected > 0 ? String(detected) : "");
+    }
+  };
+
+  const handlePresetClick = (preset: string) => {
+    setMessage(preset);
+    const detected = extractDiscountPercentFromText(preset);
+    if (detected > 0) {
+      setDiscountInput(String(detected));
+      setDiscountTouched(true);
+    }
+  };
+
+  const handleQuickDiscountSelect = (val: number) => {
+    setDiscountInput(val > 0 ? String(val) : "");
+    setDiscountTouched(true);
+    if (val > 0 && !message.trim()) {
+      setMessage(`خصم خاص ${val}% على جميع منتجات المتجر! 🔥`);
+    }
   };
 
   const handleSaveOffer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStore) return;
-    const cleanMsg = message.trim();
-    if (!cleanMsg) return;
+    const rawMsg = message.trim();
+    const finalDiscount = normalizeDiscountPercent(discountInput);
+    const cleanMsg =
+      rawMsg || (finalDiscount > 0 ? `خصم خاص ${finalDiscount}% على جميع منتجات المتجر! 🔥` : "");
+    if (!cleanMsg && finalDiscount <= 0) return;
 
     onUpdateStore({
       ...selectedStore,
-      tickerAnnouncement: cleanMsg
+      tickerAnnouncement: cleanMsg,
+      discountPercent: finalDiscount
     });
+    setMessage(cleanMsg);
+    setDiscountTouched(true);
+
+    const discountNote =
+      finalDiscount > 0
+        ? ` مع تطبيق خصم ${finalDiscount}% على جميع منتجات المتجر`
+        : "";
 
     showTempFeedback(
       "success",
       hasExistingOffer
-        ? `تم تحديث عرض متجر "${selectedStore.name}" في الشريط بنجاح`
-        : `تمت إضافة عرض متجر "${selectedStore.name}" إلى الشريط بنجاح`
+        ? `تم تحديث عرض متجر "${selectedStore.name}"${discountNote}`
+        : `تمت إضافة عرض متجر "${selectedStore.name}"${discountNote}`
     );
   };
 
   const handleRemoveOffer = (st: Store) => {
     onUpdateStore({
       ...st,
-      tickerAnnouncement: ""
+      tickerAnnouncement: "",
+      discountPercent: 0
     });
 
     if (selectedStoreId === st.id) {
       setMessage("");
+      setDiscountInput("");
+      setDiscountTouched(true);
     }
 
-    showTempFeedback("removed", `تم إلغاء عرض متجر "${st.name}" من الشريط`);
+    showTempFeedback("removed", `تم إلغاء عرض وخصم متجر "${st.name}" وعادت الأسعار لوضعها الطبيعي`);
   };
 
   return (
@@ -141,10 +205,10 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-black tracking-tight">
-                إدارة شريط العروض للمتاجر
+                إدارة شريط العروض والخصومات للمتاجر
               </h2>
               <p className="text-xs text-slate-300 font-medium">
-                أضف أو عدّل عرض أي متجر أو ألغِهِ من الشريط المتحرك بنقرة واحدة
+                أضف عرضاً مع نسبة خصم تُطبّق تلقائياً على جميع منتجات المتجر قبل وبعد الخصم
               </p>
             </div>
           </div>
@@ -220,12 +284,13 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
                     className="w-full py-2.5 px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-hidden focus:border-orange-500"
                   >
                     {stores.map((st) => {
-                      const hasOffer = Boolean(st.tickerAnnouncement?.trim());
+                      const pct = getStoreDiscountPercent(st);
+                      const hasOffer = Boolean(st.tickerAnnouncement?.trim()) || pct > 0;
                       const pending = st.isApproved === false;
                       return (
                         <option key={st.id} value={st.id}>
                           {st.name}
-                          {hasOffer ? " — (لديه عرض نشط)" : ""}
+                          {pct > 0 ? ` — (خصم ${pct}%)` : hasOffer ? " — (لديه عرض نشط)" : ""}
                           {pending ? " — [غير معتمد]" : ""}
                         </option>
                       );
@@ -251,10 +316,69 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
                       <StoreIcon className="w-3 h-3" />
                       <span>{selectedStore?.name || "اسم المتجر"}</span>
                     </span>
+                    {parsedDiscount > 0 && (
+                      <span className="bg-red-600 text-white px-1.5 py-0.5 rounded-md text-[10px] font-black shrink-0">
+                        خصم {parsedDiscount}%
+                      </span>
+                    )}
                     <span className="font-bold text-slate-100 text-xs truncate">
-                      {message.trim() || "اكتب نص العرض هنا ليظهر في الشريط..."}
+                      {message.trim() ||
+                        (parsedDiscount > 0
+                          ? `خصم خاص ${parsedDiscount}% على جميع منتجات المتجر!`
+                          : "اكتب نص العرض هنا ليظهر في الشريط...")}
                     </span>
                   </div>
+                </div>
+
+                {/* Store-wide Discount Percent Control */}
+                <div className="bg-white border border-orange-200 rounded-2xl p-3 space-y-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                      <Percent className="w-3.5 h-3.5 text-red-600" />
+                      <span>نسبة الخصم التلقائي على كل منتجات المتجر:</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        max={99}
+                        value={discountInput}
+                        onChange={(e) => {
+                          setDiscountInput(e.target.value);
+                          setDiscountTouched(true);
+                        }}
+                        placeholder="0"
+                        className="w-20 py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-black text-center text-slate-900 focus:outline-hidden focus:border-orange-500"
+                      />
+                      <span className="text-xs font-black text-slate-700">%</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_DISCOUNT_VALUES.map((val) => {
+                      const active = parsedDiscount === val;
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => handleQuickDiscountSelect(val)}
+                          className={`text-[10px] font-black py-1 px-2.5 rounded-lg border transition-all cursor-pointer ${
+                            active
+                              ? val === 0
+                                ? "bg-slate-800 text-white border-slate-800"
+                                : "bg-red-600 text-white border-red-600 shadow-xs"
+                              : "bg-slate-50 hover:bg-orange-50 text-slate-700 border-slate-200"
+                          }`}
+                        >
+                          {val === 0 ? "بدون خصم" : `${val}%`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] font-bold text-slate-500 leading-relaxed">
+                    {parsedDiscount > 0
+                      ? `سيظهر لجميع الزبائن السعر قبل الخصم مشطوباً والسعر الجديد بعد خصم ${parsedDiscount}% في المتجر والسلة والطلبات، مع بقاء السعر الأصلي محفوظاً.`
+                      : "إذا كانت النسبة 0 فلن يُغيّر سعر المنتجات، ويظهر النص فقط في شريط العروض."}
+                  </p>
                 </div>
 
                 {/* Message Textarea */}
@@ -267,7 +391,7 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
                       rows={2}
                       maxLength={180}
                       value={message}
-                      onChange={(e) => setMessage(e.target.value)}
+                      onChange={(e) => handleMessageChange(e.target.value)}
                       placeholder="مثال: عرض خاص اليوم - خصم 20% على جميع الطلبات!"
                       className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-hidden focus:border-orange-500 resize-none leading-relaxed"
                     />
@@ -283,7 +407,7 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
                     <button
                       key={idx}
                       type="button"
-                      onClick={() => setMessage(preset)}
+                      onClick={() => handlePresetClick(preset)}
                       className="text-[10px] font-bold py-1 px-2.5 bg-white hover:bg-orange-50 hover:text-orange-700 hover:border-orange-300 border border-slate-200 text-slate-600 rounded-lg transition-all cursor-pointer"
                     >
                       {preset}
@@ -295,13 +419,13 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="submit"
-                    disabled={!selectedStore || !message.trim()}
+                    disabled={!selectedStore || (!message.trim() && parsedDiscount <= 0)}
                     className="flex-1 min-w-[180px] py-2.5 px-4 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
                   >
                     <Megaphone className="w-4 h-4" />
                     <span>
                       {hasExistingOffer
-                        ? "تحديث العرض في الشريط"
+                        ? "تحديث العرض والخصم"
                         : "إضافة العرض إلى الشريط"}
                     </span>
                   </button>
@@ -313,7 +437,7 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
                       className="py-2.5 px-4 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-black text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>إلغاء العرض</span>
+                      <span>إلغاء العرض والخصم</span>
                     </button>
                   )}
                 </div>
@@ -326,7 +450,7 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
             <div className="flex items-center justify-between">
               <h3 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-amber-500" />
-                <span>العروض الموجودة حالياً في الشريط ({activeOfferStores.length})</span>
+                <span>العروض والخصومات النشطة حالياً ({activeOfferStores.length})</span>
               </h3>
             </div>
 
@@ -344,6 +468,7 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
               <div className="space-y-2">
                 {activeOfferStores.map((st) => {
                   const isEditingThis = selectedStoreId === st.id;
+                  const pct = getStoreDiscountPercent(st);
                   return (
                     <div
                       key={st.id}
@@ -359,15 +484,22 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
                             <StoreIcon className="w-3 h-3" />
                             <span>{st.name}</span>
                           </span>
+                          {pct > 0 && (
+                            <span className="text-[10px] font-black text-white bg-red-600 px-2 py-0.5 rounded-md">
+                              خصم {pct}% على كل المنتجات
+                            </span>
+                          )}
                           {st.isApproved === false && (
                             <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md">
                               بانتظار الاعتماد
                             </span>
                           )}
                         </div>
-                        <p className="text-xs font-bold text-slate-700 leading-relaxed break-words">
-                          {st.tickerAnnouncement}
-                        </p>
+                        {st.tickerAnnouncement && (
+                          <p className="text-xs font-bold text-slate-700 leading-relaxed break-words">
+                            {st.tickerAnnouncement}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
@@ -375,7 +507,7 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
                           type="button"
                           onClick={() => handleEditStoreOffer(st)}
                           className="py-1.5 px-3 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 rounded-xl text-[11px] font-black flex items-center gap-1 transition-all cursor-pointer active:scale-95"
-                          title="تعديل نص هذا العرض"
+                          title="تعديل نص ونسبة خصم هذا العرض"
                         >
                           <Edit className="w-3.5 h-3.5" />
                           <span>تعديل</span>
@@ -384,7 +516,7 @@ export const OffersTickerManagerModal: React.FC<OffersTickerManagerModalProps> =
                           type="button"
                           onClick={() => handleRemoveOffer(st)}
                           className="py-1.5 px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-[11px] font-black flex items-center gap-1 transition-all cursor-pointer active:scale-95"
-                          title="إلغاء وحذف هذا العرض من الشريط"
+                          title="إلغاء وحذف هذا العرض وإعادة الأسعار"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>إلغاء</span>

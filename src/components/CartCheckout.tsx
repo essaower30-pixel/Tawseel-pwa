@@ -69,6 +69,12 @@ export const CartCheckout: React.FC<CartCheckoutProps> = ({
   const currentStore = stores.find((s) => s.id === currentStoreId);
 
   const subtotal = cartItems.reduce((sum, item) => sum + item.totalItemPrice * item.quantity, 0);
+  const totalItemOfferSavings = cartItems.reduce((sum, item) => {
+    const orig = item.originalItemPrice && item.originalItemPrice > item.totalItemPrice
+      ? item.originalItemPrice
+      : item.totalItemPrice;
+    return sum + (orig - item.totalItemPrice) * item.quantity;
+  }, 0);
   const deliveryFee = currentStore && currentStore.deliveryFee !== undefined && currentStore.deliveryFee !== null ? Number(currentStore.deliveryFee) : 0;
 
   const calculateDiscount = (coupon: { discountPercent: number; maxDiscount?: number }) => {
@@ -324,8 +330,22 @@ export const CartCheckout: React.FC<CartCheckoutProps> = ({
                             المتوفر بالمخزون: {item.product.stock} {item.product.unit || "قطعة"}
                           </span>
                         )}
-                        <div className="text-xs font-black text-slate-800 pt-0.5">
-                          سعر القطعة: {item.totalItemPrice.toLocaleString()} ل.س
+                        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                          <span className={`text-xs font-black ${item.originalItemPrice && item.originalItemPrice > item.totalItemPrice ? "text-red-600" : "text-slate-800"}`}>
+                            سعر القطعة: {item.totalItemPrice.toLocaleString()} ل.س
+                          </span>
+                          {item.originalItemPrice && item.originalItemPrice > item.totalItemPrice && (
+                            <>
+                              <span className="text-[11px] text-slate-400 font-bold line-through">
+                                {item.originalItemPrice.toLocaleString()} ل.س
+                              </span>
+                              {item.appliedDiscountPercent ? (
+                                <span className="text-[10px] font-black text-red-700 bg-red-50 border border-red-200 px-1.5 py-0.2 rounded-md">
+                                  خصم {item.appliedDiscountPercent}%
+                                </span>
+                              ) : null}
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -575,6 +595,15 @@ export const CartCheckout: React.FC<CartCheckoutProps> = ({
                   <span>قيمة المنتجات:</span>
                   <span>{subtotal.toLocaleString()} ل.س</span>
                 </div>
+                {totalItemOfferSavings > 0 && (
+                  <div className="flex justify-between text-red-700 font-black bg-red-50 p-2 rounded-xl border border-red-200">
+                    <span className="flex items-center gap-1">
+                      <Tag className="w-3.5 h-3.5" />
+                      <span>إجمالي توفير عروض المتجر:</span>
+                    </span>
+                    <span>-{totalItemOfferSavings.toLocaleString()} ل.س</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-slate-950 font-black">
                   <span>أجور التوصيل:</span>
                   <span className={deliveryFee === 0 ? "text-emerald-700 font-black" : "text-slate-950 font-black"}>

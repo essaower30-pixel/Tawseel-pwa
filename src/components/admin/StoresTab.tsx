@@ -43,6 +43,7 @@ import { CategoryManagerModal, detectIconFromName, POPULAR_CATEGORY_PRESETS } fr
 import { AVAILABLE_CATEGORY_ICONS, CategoryIcon } from "../CategoryIcon";
 import { StoreBroadcastModal } from "./StoreBroadcastModal";
 import { OffersTickerManagerModal } from "./OffersTickerManagerModal";
+import { extractDiscountPercentFromText, getStoreDiscountPercent, normalizeDiscountPercent } from "../../utils/pricing";
 
 interface StoresTabProps {
   stores: Store[];
@@ -103,6 +104,8 @@ export const StoresTab: React.FC<StoresTabProps> = ({
   const [status, setStatus] = useState<"open" | "closed">("open");
   const [featuredProduct, setFeaturedProduct] = useState("");
   const [tickerAnnouncement, setTickerAnnouncement] = useState("");
+  const [discountPercent, setDiscountPercent] = useState("");
+  const [discountTouched, setDiscountTouched] = useState(false);
 
   // Owner on behalf of store registration fields
   const [ownerName, setOwnerName] = useState("");
@@ -180,6 +183,8 @@ export const StoresTab: React.FC<StoresTabProps> = ({
     const randomPin = Math.floor(1000 + Math.random() * 9000).toString();
     setOwnerPin(randomPin);
     setTickerAnnouncement("");
+    setDiscountPercent("");
+    setDiscountTouched(false);
     setAdminAssisted(assisted);
     setShowStoreModal(true);
   };
@@ -208,6 +213,9 @@ export const StoresTab: React.FC<StoresTabProps> = ({
     setOwnerPhone(st.ownerPhone || st.contactPhone || "");
     setOwnerPin(st.ownerPin || "1234");
     setTickerAnnouncement(st.tickerAnnouncement || "");
+    const existingPct = getStoreDiscountPercent(st);
+    setDiscountPercent(existingPct > 0 ? String(existingPct) : "");
+    setDiscountTouched(typeof st.discountPercent === "number");
     setAdminAssisted(st.isApproved ?? true);
     setShowStoreModal(true);
   };
@@ -254,7 +262,12 @@ export const StoresTab: React.FC<StoresTabProps> = ({
       ownerPhone: ownerPhone.trim() || contactPhone.trim() || undefined,
       ownerPin: ownerPin.trim() || "1234",
       isApproved: editingStore ? (editingStore.isApproved ?? true) : true,
-      tickerAnnouncement: tickerAnnouncement.trim()
+      tickerAnnouncement: tickerAnnouncement.trim(),
+      discountPercent: discountTouched
+        ? normalizeDiscountPercent(discountPercent)
+        : (editingStore?.discountPercent !== undefined
+            ? normalizeDiscountPercent(editingStore.discountPercent)
+            : extractDiscountPercentFromText(tickerAnnouncement.trim()))
     };
 
     if (editingStore) {
@@ -401,9 +414,9 @@ export const StoresTab: React.FC<StoresTabProps> = ({
             >
               <Sparkles className="w-4 h-4 text-orange-400 shrink-0" />
               <span>إدارة شريط العروض</span>
-              {stores.filter((s) => s.tickerAnnouncement?.trim() && s.isApproved !== false).length > 0 && (
+              {stores.filter((s) => (s.tickerAnnouncement?.trim() || getStoreDiscountPercent(s) > 0) && s.isApproved !== false).length > 0 && (
                 <span className="text-[10px] bg-orange-500 text-white font-black px-1.5 py-0.2 rounded-full">
-                  {stores.filter((s) => s.tickerAnnouncement?.trim() && s.isApproved !== false).length}
+                  {stores.filter((s) => (s.tickerAnnouncement?.trim() || getStoreDiscountPercent(s) > 0) && s.isApproved !== false).length}
                 </span>
               )}
             </button>
@@ -780,49 +793,58 @@ export const StoresTab: React.FC<StoresTabProps> = ({
                 </div>
 
                 {/* Inline Ticker Offer Status / Quick Action */}
-                {st.tickerAnnouncement?.trim() ? (
-                  <div className="mt-2 bg-slate-950 text-white rounded-xl p-2 flex items-center justify-between gap-2 text-[11px]">
-                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                      <Megaphone className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                      <span className="font-bold truncate text-slate-100">
-                        {st.tickerAnnouncement}
-                      </span>
+                {(() => {
+                  const storeDiscountPct = getStoreDiscountPercent(st);
+                  const hasOfferBanner = Boolean(st.tickerAnnouncement?.trim()) || storeDiscountPct > 0;
+                  return hasOfferBanner ? (
+                    <div className="mt-2 bg-slate-950 text-white rounded-xl p-2 flex items-center justify-between gap-2 text-[11px]">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <Megaphone className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                        {storeDiscountPct > 0 && (
+                          <span className="bg-red-600 text-white text-[10px] font-black px-1.5 py-0.5 rounded-md shrink-0">
+                            خصم {storeDiscountPct}%
+                          </span>
+                        )}
+                        <span className="font-bold truncate text-slate-100">
+                          {st.tickerAnnouncement?.trim() || `خصم ${storeDiscountPct}% على جميع منتجات المتجر`}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTickerTargetStoreId(st.id);
+                            setShowTickerModal(true);
+                          }}
+                          className="px-2 py-0.5 rounded-lg bg-orange-500/20 hover:bg-orange-500/40 text-orange-300 font-black cursor-pointer transition-colors"
+                          title="تعديل عرض وخصم المتجر"
+                        >
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateStore({ ...st, tickerAnnouncement: "", discountPercent: 0 })}
+                          className="px-2 py-0.5 rounded-lg bg-red-500/20 hover:bg-red-500/40 text-red-300 font-black cursor-pointer transition-colors"
+                          title="إلغاء عرض وخصم المتجر"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTickerTargetStoreId(st.id);
-                          setShowTickerModal(true);
-                        }}
-                        className="px-2 py-0.5 rounded-lg bg-orange-500/20 hover:bg-orange-500/40 text-orange-300 font-black cursor-pointer transition-colors"
-                        title="تعديل عرض المتجر في الشريط"
-                      >
-                        تعديل
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateStore({ ...st, tickerAnnouncement: "" })}
-                        className="px-2 py-0.5 rounded-lg bg-red-500/20 hover:bg-red-500/40 text-red-300 font-black cursor-pointer transition-colors"
-                        title="إلغاء عرض المتجر من الشريط"
-                      >
-                        إلغاء
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTickerTargetStoreId(st.id);
-                      setShowTickerModal(true);
-                    }}
-                    className="mt-2 w-full py-1.5 px-2.5 bg-slate-50 hover:bg-orange-50 text-slate-500 hover:text-orange-700 border border-dashed border-slate-200 hover:border-orange-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                  >
-                    <Megaphone className="w-3 h-3" />
-                    <span>إضافة عرض لهذا المتجر في الشريط</span>
-                  </button>
-                )}
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTickerTargetStoreId(st.id);
+                        setShowTickerModal(true);
+                      }}
+                      className="mt-2 w-full py-1.5 px-2.5 bg-slate-50 hover:bg-orange-50 text-slate-500 hover:text-orange-700 border border-dashed border-slate-200 hover:border-orange-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    >
+                      <Megaphone className="w-3 h-3" />
+                      <span>إضافة عرض أو خصم لهذا المتجر</span>
+                    </button>
+                  );
+                })()}
               </div>
 
               {/* Action Buttons */}
@@ -1232,16 +1254,20 @@ export const StoresTab: React.FC<StoresTabProps> = ({
                 />
               </div>
 
-              <div>
+              <div className="space-y-2">
                 <div className="flex items-center justify-between mb-1">
                   <label className="font-bold text-slate-700">عرض شريط العروض المتحرك (اختياري):</label>
-                  {tickerAnnouncement.trim() && (
+                  {(tickerAnnouncement.trim() || normalizeDiscountPercent(discountPercent) > 0) && (
                     <button
                       type="button"
-                      onClick={() => setTickerAnnouncement("")}
+                      onClick={() => {
+                        setTickerAnnouncement("");
+                        setDiscountPercent("");
+                        setDiscountTouched(true);
+                      }}
                       className="text-[11px] font-black text-red-600 hover:text-red-700 cursor-pointer"
                     >
-                      إلغاء العرض
+                      إلغاء العرض والخصم
                     </button>
                   )}
                 </div>
@@ -1249,10 +1275,34 @@ export const StoresTab: React.FC<StoresTabProps> = ({
                   rows={2}
                   maxLength={180}
                   value={tickerAnnouncement}
-                  onChange={(e) => setTickerAnnouncement(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setTickerAnnouncement(nextVal);
+                    if (!discountTouched) {
+                      const detected = extractDiscountPercentFromText(nextVal);
+                      setDiscountPercent(detected > 0 ? String(detected) : "");
+                    }
+                  }}
                   placeholder="اتركه فارغاً لعدم إظهار عرض لهذا المتجر في الشريط..."
                   className="w-full py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-orange-500 resize-none"
                 />
+                <div className="flex items-center justify-between gap-2 bg-orange-50/70 border border-orange-200 rounded-xl p-2.5">
+                  <label className="text-[11px] font-black text-slate-800">
+                    نسبة الخصم التلقائي على كل منتجات المتجر (%):
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={discountPercent}
+                    onChange={(e) => {
+                      setDiscountPercent(e.target.value);
+                      setDiscountTouched(true);
+                    }}
+                    placeholder="0"
+                    className="w-20 py-1 px-2 bg-white border border-slate-300 rounded-lg text-xs font-black text-center text-slate-900 focus:outline-hidden focus:border-orange-500"
+                  />
+                </div>
               </div>
 
               <div>

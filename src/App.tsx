@@ -179,6 +179,7 @@ import {
 import { testFirestoreConnection } from "./firebase";
 import { CategoryIcon } from "./components/CategoryIcon";
 import { getAppUrl, getShareTemplates } from "./utils/appUrl";
+import { getCartItemPricing, getEffectiveProductPricing, getStoreDiscountPercent } from "./utils/pricing";
 
 export { getAppUrl };
 
@@ -2016,6 +2017,49 @@ export default function App() {
     localStorage.setItem("tw_cart_items", JSON.stringify(cartItems));
   }, [cartItems]);
 
+  // Keep existing cart items synchronized live whenever store-wide or product discounts change
+  useEffect(() => {
+    setCartItems((prev) => {
+      if (prev.length === 0) return prev;
+      let changed = false;
+      const next = prev.map((item) => {
+        const latestProduct = products.find((p) => p.id === item.product.id) || item.product;
+        const latestStore = stores.find((s) => s.id === latestProduct.storeId);
+        const latestSize = item.selectedSize && latestProduct.sizes
+          ? latestProduct.sizes.find((sz) => sz.name === item.selectedSize?.name) || item.selectedSize
+          : item.selectedSize;
+        const pricing = getCartItemPricing(
+          latestProduct,
+          latestStore,
+          latestSize,
+          item.selectedAdditions || []
+        );
+        const nextOriginal = pricing.hasDiscount ? pricing.originalTotalItemPrice : undefined;
+        const nextDiscount = pricing.hasDiscount ? pricing.discountPercent : undefined;
+
+        if (
+          item.totalItemPrice !== pricing.totalItemPrice ||
+          item.originalItemPrice !== nextOriginal ||
+          item.appliedDiscountPercent !== nextDiscount ||
+          item.product.price !== latestProduct.price ||
+          item.product.originalPrice !== latestProduct.originalPrice
+        ) {
+          changed = true;
+          return {
+            ...item,
+            product: latestProduct,
+            selectedSize: latestSize,
+            totalItemPrice: pricing.totalItemPrice,
+            originalItemPrice: nextOriginal,
+            appliedDiscountPercent: nextDiscount
+          };
+        }
+        return item;
+      });
+      return changed ? next : prev;
+    });
+  }, [stores, products]);
+
   useEffect(() => {
     try {
       localStorage.setItem("tw_drivers_list", JSON.stringify(driversList));
@@ -2220,22 +2264,32 @@ export default function App() {
       });
     } else if (
       prevStore &&
-      (prevStore.tickerAnnouncement || "").trim() !== (sanitizedStore.tickerAnnouncement || "").trim() &&
-      !(sanitizedStore.tickerAnnouncement || "").trim()
+      (
+        (prevStore.tickerAnnouncement || "").trim() !== (sanitizedStore.tickerAnnouncement || "").trim() ||
+        getStoreDiscountPercent(prevStore) !== getStoreDiscountPercent(sanitizedStore)
+      ) &&
+      !(sanitizedStore.tickerAnnouncement || "").trim() &&
+      getStoreDiscountPercent(sanitizedStore) === 0
     ) {
       addToastNotification({
-        title: "تم إلغاء العرض من الشريط",
-        message: `تم حذف عرض متجر "${sanitizedStore.name}" من شريط العروض المتحرك.`,
+        title: "تم إلغاء العرض والخصم",
+        message: `تم حذف عرض وخصم متجر "${sanitizedStore.name}" وعادت أسعار المنتجات لوضعها الطبيعي.`,
         type: "warning"
       });
     } else if (
       prevStore &&
-      (prevStore.tickerAnnouncement || "").trim() !== (sanitizedStore.tickerAnnouncement || "").trim() &&
-      Boolean((sanitizedStore.tickerAnnouncement || "").trim())
+      (
+        (prevStore.tickerAnnouncement || "").trim() !== (sanitizedStore.tickerAnnouncement || "").trim() ||
+        getStoreDiscountPercent(prevStore) !== getStoreDiscountPercent(sanitizedStore)
+      ) &&
+      (Boolean((sanitizedStore.tickerAnnouncement || "").trim()) || getStoreDiscountPercent(sanitizedStore) > 0)
     ) {
+      const nextPct = getStoreDiscountPercent(sanitizedStore);
       addToastNotification({
-        title: "تم تحديث شريط العروض",
-        message: `يظهر الآن عرض متجر "${sanitizedStore.name}" في شريط العروض للزبائن.`,
+        title: nextPct > 0 ? `تم تفعيل خصم ${nextPct}%` : "تم تحديث شريط العروض",
+        message: nextPct > 0
+          ? `تمت مزامنة خصم ${nextPct}% على جميع منتجات متجر "${sanitizedStore.name}" (قبل وبعد الخصم).`
+          : `يظهر الآن عرض متجر "${sanitizedStore.name}" في شريط العروض للزبائن.`,
         type: "success"
       });
     } else if (prevStore && JSON.stringify(prevStore) !== JSON.stringify(sanitizedStore)) {
@@ -4157,8 +4211,7 @@ export default function App() {
         });
       }
 
-      const basePrice = selectedSize ? selectedSize.price : product.price;
-      const additionsTotal = selectedAdditions.reduce((sum, a) => sum + a.price, 0);
+      const pricing = getCartItemPricing(product, targetStore, selectedSize, selectedAdditions);
       return [
         ...prev,
         {
@@ -4166,7 +4219,9 @@ export default function App() {
           quantity: 1,
           selectedSize,
           selectedAdditions,
-          totalItemPrice: basePrice + additionsTotal
+          totalItemPrice: pricing.totalItemPrice,
+          originalItemPrice: pricing.hasDiscount ? pricing.originalTotalItemPrice : undefined,
+          appliedDiscountPercent: pricing.hasDiscount ? pricing.discountPercent : undefined
         }
       ];
     });
@@ -4195,15 +4250,17 @@ export default function App() {
   const handleConfirmStoreSwitch = () => {
     if (!storeConflictModal) return;
     const { pendingProduct, pendingSize, pendingAdditions, targetStore } = storeConflictModal;
-    const basePrice = pendingSize ? pendingSize.price : pendingProduct.price;
-    const additionsTotal = (pendingAdditions || []).reduce((sum, a) => sum + a.price, 0);
+    const fullTargetStore = stores.find((s) => s.id === pendingProduct.storeId) || targetStore;
+    const pricing = getCartItemPricing(pendingProduct, fullTargetStore, pendingSize, pendingAdditions || []);
     setCartItems([
       {
         product: pendingProduct,
         quantity: 1,
         selectedSize: pendingSize,
         selectedAdditions: pendingAdditions,
-        totalItemPrice: basePrice + additionsTotal
+        totalItemPrice: pricing.totalItemPrice,
+        originalItemPrice: pricing.hasDiscount ? pricing.originalTotalItemPrice : undefined,
+        appliedDiscountPercent: pricing.hasDiscount ? pricing.discountPercent : undefined
       }
     ]);
     addToastNotification({
@@ -4237,7 +4294,7 @@ export default function App() {
       });
       return;
     }
-    const subtotal = cartItems.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+    const subtotal = cartItems.reduce((sum, item) => sum + item.totalItemPrice * item.quantity, 0);
     const deliveryFee = orderData.deliveryFee !== undefined && orderData.deliveryFee !== null
       ? Number(orderData.deliveryFee)
       : (store && store.deliveryFee !== undefined && store.deliveryFee !== null ? Number(store.deliveryFee) : 0);
@@ -5044,14 +5101,17 @@ export default function App() {
     return matchesCategory && matchesSearch;
   });
 
-  const offerProducts = products.filter(
-    (p) =>
-      p.isOffer &&
+  const offerProducts = products.filter((p) => {
+    const productStore = stores.find((s) => s.id === p.storeId);
+    const hasStoreDiscount = getStoreDiscountPercent(productStore) > 0;
+    return (
+      (p.isOffer || hasStoreDiscount) &&
       !p.isHidden &&
       p.isApproved !== false &&
       p.approvalStatus !== "pending" &&
       p.approvalStatus !== "rejected"
-  );
+    );
+  });
 
   // Group active offers by store so customers order from a single store per delivery
   const storesWithOffers = useMemo(() => {
@@ -6145,9 +6205,7 @@ export default function App() {
 
                                 <div className="space-y-2">
                                   {offers.slice(0, 3).map((offer) => {
-                                    const discountPercent = offer.originalPrice && offer.originalPrice > offer.price
-                                      ? Math.round(((offer.originalPrice - offer.price) / offer.originalPrice) * 100)
-                                      : null;
+                                    const pricing = getEffectiveProductPricing(offer, store);
 
                                     return (
                                       <div
@@ -6162,7 +6220,7 @@ export default function App() {
                                             referrerPolicy="no-referrer"
                                           />
                                           <div className="min-w-0">
-                                            <div className="flex items-center gap-1.5">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
                                               <span className="font-black text-xs sm:text-sm text-slate-950 break-words">
                                                 {offer.name}
                                               </span>
@@ -6172,22 +6230,22 @@ export default function App() {
                                                 </span>
                                               )}
                                             </div>
-                                            <div className="flex items-baseline gap-1.5 mt-0.5">
-                                              <span className="text-xs sm:text-sm font-black text-slate-950">
-                                                {offer.price.toLocaleString()} <span className="text-[9px] text-slate-950 font-black">ل.س</span>
+                                            <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                                              <span className={`text-xs sm:text-sm font-black ${pricing.hasDiscount ? "text-red-600" : "text-slate-950"}`}>
+                                                {pricing.finalPrice.toLocaleString()} <span className="text-[9px] font-black">ل.س</span>
                                               </span>
-                                              {offer.originalPrice && (
-                                                <span className="text-[10px] text-slate-500 font-bold line-through">
-                                                  {offer.originalPrice.toLocaleString()} ل.س
+                                              {pricing.hasDiscount && pricing.originalPrice && (
+                                                <span className="text-[10px] text-slate-400 font-bold line-through">
+                                                  {pricing.originalPrice.toLocaleString()} ل.س
                                                 </span>
                                               )}
                                             </div>
                                           </div>
                                         </div>
 
-                                        {discountPercent && (
+                                        {pricing.hasDiscount && (
                                           <span className="bg-red-100 text-red-700 border border-red-200 text-[10px] font-black px-2 py-0.5 rounded-xl shrink-0">
-                                            خصم {discountPercent}% 🔥
+                                            خصم {pricing.discountPercent}% 🔥
                                           </span>
                                         )}
                                       </div>
@@ -6244,6 +6302,7 @@ export default function App() {
                       const qty = inCart ? inCart.quantity : 0;
                       const isOutOfStock = offer.isAvailable === false || offer.inStock === false || (offer.stock !== undefined && offer.stock <= 0);
                       const isMaxStock = offer.stock !== undefined && qty >= offer.stock;
+                      const offerPricing = getEffectiveProductPricing(offer, storeOfProduct);
 
                       return (
                         <div
@@ -6258,9 +6317,9 @@ export default function App() {
                                 نفذت الكمية ❌
                               </span>
                             ) : (
-                              <div className="bg-red-500 text-white font-extrabold text-[10px] px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm">
+                              <div className="bg-red-600 text-white font-extrabold text-[10px] px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm">
                                 <Flame className="w-3 h-3 fill-white" />
-                                <span>{offer.offerLabel || "تخفيض خاص"}</span>
+                                <span>{offerPricing.badgeLabel || offer.offerLabel || "تخفيض خاص"}</span>
                               </div>
                             )}
                           </div>
@@ -6319,12 +6378,12 @@ export default function App() {
 
                             <div className="flex items-center justify-between mt-2.5">
                               <div className="flex items-baseline gap-1.5 flex-wrap">
-                                <span className="font-black text-base text-black">
-                                  {offer.price.toLocaleString()} <span className="text-[10px] text-black font-black">ل.س</span>
+                                <span className={`font-black text-base ${offerPricing.hasDiscount ? "text-red-600" : "text-black"}`}>
+                                  {offerPricing.finalPrice.toLocaleString()} <span className="text-[10px] font-black">ل.س</span>
                                 </span>
-                                {offer.originalPrice && (
-                                  <span className="text-slate-500 line-through text-xs font-bold">
-                                    {offer.originalPrice.toLocaleString()} ل.س
+                                {offerPricing.hasDiscount && offerPricing.originalPrice && (
+                                  <span className="text-slate-400 line-through text-xs font-bold">
+                                    {offerPricing.originalPrice.toLocaleString()} ل.س
                                   </span>
                                 )}
                               </div>
@@ -7268,6 +7327,7 @@ export default function App() {
                         <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
                           {visibleStores.map((store) => {
                             const categoryObj = categories.find((c) => c.id === store.category);
+                            const storeDiscountPct = getStoreDiscountPercent(store);
                             return (
                               <div
                                 key={store.id}
@@ -7289,11 +7349,15 @@ export default function App() {
                                     <Star className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-orange-400 fill-current" />
                                     <span>{store.rating !== undefined && store.rating !== null ? (store.rating === 0 ? "0 (جديد)" : store.rating) : "0 (جديد)"}</span>
                                   </div>
-                                  {store.status === "closed" && (
+                                  {store.status === "closed" ? (
                                     <div className="absolute top-2 left-2 sm:top-3 sm:left-3 bg-rose-600/95 backdrop-blur-md text-white font-black text-[8px] sm:text-[10px] py-0.5 px-2 rounded-full flex items-center gap-1 shadow">
                                       <span>مغلق 🔴</span>
                                     </div>
-                                  )}
+                                  ) : storeDiscountPct > 0 ? (
+                                    <div className="absolute top-2 left-2 sm:top-3 sm:left-3 bg-red-600 text-white font-black text-[8px] sm:text-[10px] py-0.5 px-2 rounded-full flex items-center gap-1 shadow">
+                                      <span>خصم {storeDiscountPct}%</span>
+                                    </div>
+                                  ) : null}
                                 </div>
 
                                 <div className="p-3 sm:p-5 flex-1 flex flex-col justify-between space-y-2 sm:space-y-4">
@@ -7302,6 +7366,11 @@ export default function App() {
                                       <span className="text-[8px] sm:text-[10px] font-extrabold text-orange-600 bg-orange-500/10 py-0.5 px-1.5 sm:py-1 sm:px-2.5 rounded-full inline-block">
                                         {categoryObj?.label || store.category}
                                       </span>
+                                      {storeDiscountPct > 0 && store.status !== "closed" && (
+                                        <span className="text-[8px] sm:text-[10px] font-black text-red-700 bg-red-50 border border-red-200 py-0.5 px-2 rounded-full inline-block">
+                                          خصم {storeDiscountPct}%
+                                        </span>
+                                      )}
                                       {store.status === "closed" && (
                                         <span className="text-[8px] sm:text-[10px] font-black text-rose-700 bg-rose-50 border border-rose-200 py-0.5 px-2 rounded-full inline-block">
                                           مغلق مؤقتاً

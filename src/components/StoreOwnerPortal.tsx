@@ -54,6 +54,12 @@ import { StoreBroadcastViewer } from "./store/StoreBroadcastViewer";
 import { ImageUploader } from "./ImageUploader";
 import { BottomNavigation } from "./BottomNavigation";
 import { AccountSettingsModal } from "./AccountSettingsModal";
+import {
+  extractDiscountPercentFromText,
+  getEffectiveProductPricing,
+  getStoreDiscountPercent,
+  normalizeDiscountPercent
+} from "../utils/pricing";
 
 interface StoreOwnerPortalProps {
   storeId: string;
@@ -203,18 +209,38 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
 
   // Store News Ticker Announcement State
   const [tickerMessage, setTickerMessage] = useState(currentStore.tickerAnnouncement || "");
+  const [tickerDiscountPercent, setTickerDiscountPercent] = useState(() => {
+    const pct = getStoreDiscountPercent(currentStore);
+    return pct > 0 ? String(pct) : "";
+  });
+  const [tickerDiscountTouched, setTickerDiscountTouched] = useState(
+    typeof currentStore.discountPercent === "number"
+  );
   const [tickerSavedSuccess, setTickerSavedSuccess] = useState(false);
 
   useEffect(() => {
     setTickerMessage(currentStore.tickerAnnouncement || "");
-  }, [currentStore.id, currentStore.tickerAnnouncement]);
+    const pct = getStoreDiscountPercent(currentStore);
+    setTickerDiscountPercent(pct > 0 ? String(pct) : "");
+    setTickerDiscountTouched(typeof currentStore.discountPercent === "number");
+  }, [currentStore.id, currentStore.tickerAnnouncement, currentStore.discountPercent]);
 
-  const handleSaveTickerMessage = (msgToSave?: string) => {
-    const finalMsg = msgToSave !== undefined ? msgToSave : tickerMessage;
+  const handleSaveTickerMessage = (msgToSave?: string, discountOverride?: number) => {
+    const rawMsg = msgToSave !== undefined ? msgToSave : tickerMessage;
+    const finalDiscount =
+      discountOverride !== undefined
+        ? normalizeDiscountPercent(discountOverride)
+        : normalizeDiscountPercent(tickerDiscountPercent);
+    const finalMsg =
+      rawMsg.trim() ||
+      (finalDiscount > 0 ? `خصم خاص ${finalDiscount}% على جميع منتجات المتجر! 🔥` : "");
     setTickerMessage(finalMsg);
+    setTickerDiscountPercent(finalDiscount > 0 ? String(finalDiscount) : "");
+    setTickerDiscountTouched(true);
     onUpdateStore({
       ...currentStore,
-      tickerAnnouncement: finalMsg.trim()
+      tickerAnnouncement: finalMsg,
+      discountPercent: finalDiscount
     });
     setTickerSavedSuccess(true);
     setTimeout(() => setTickerSavedSuccess(false), 3000);
@@ -1439,17 +1465,31 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                           <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-md">
                             مرفوض ✕
                           </span>
-                        ) : prod.isOffer ? (
-                          <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-md flex items-center gap-1">
-                            <Tag className="w-3 h-3" />
-                            <span>{prod.offerLabel || "عرض خاص 🔥"}</span>
-                          </span>
-                        ) : (
-                          <span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md flex items-center gap-1">
-                            <Check className="w-3 h-3" />
-                            <span>معتمد وظاهر للزبائن ✓</span>
-                          </span>
-                        )}
+                        ) : (() => {
+                          const eff = getEffectiveProductPricing(prod, currentStore);
+                          if (eff.hasDiscount && eff.badgeLabel) {
+                            return (
+                              <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-md flex items-center gap-1">
+                                <Tag className="w-3 h-3" />
+                                <span>{eff.badgeLabel}</span>
+                              </span>
+                            );
+                          }
+                          if (prod.isOffer) {
+                            return (
+                              <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-md flex items-center gap-1">
+                                <Tag className="w-3 h-3" />
+                                <span>{prod.offerLabel || "عرض خاص 🔥"}</span>
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md flex items-center gap-1">
+                              <Check className="w-3 h-3" />
+                              <span>معتمد وظاهر للزبائن ✓</span>
+                            </span>
+                          );
+                        })()}
 
                         {/* Stock badge */}
                         {prod.stock !== undefined && (
@@ -1459,19 +1499,24 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                         )}
                       </div>
 
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="font-black text-slate-900 text-sm">{prod.name}</h4>
-                        <div className="text-left shrink-0">
-                          <span className="font-black text-sm text-orange-600 font-mono">
-                            {(Number(prod.price) || 0).toLocaleString()} {currency}
-                          </span>
-                          {prod.isOffer && prod.originalPrice && (
-                            <span className="block text-[10px] text-slate-400 line-through font-mono">
-                              {(Number(prod.originalPrice) || 0).toLocaleString()} {currency}
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                      {(() => {
+                        const eff = getEffectiveProductPricing(prod, currentStore);
+                        return (
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="font-black text-slate-900 text-sm">{prod.name}</h4>
+                            <div className="text-left shrink-0">
+                              <span className={`font-black text-sm font-mono ${eff.hasDiscount ? "text-red-600" : "text-orange-600"}`}>
+                                {eff.finalPrice.toLocaleString()} {currency}
+                              </span>
+                              {eff.hasDiscount && eff.originalPrice && (
+                                <span className="block text-[10px] text-slate-400 line-through font-mono">
+                                  {eff.originalPrice.toLocaleString()} {currency}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       <p className="text-xs text-slate-400 line-clamp-2">{prod.description || "لا يوجد وصف"}</p>
 
@@ -1676,10 +1721,70 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                 <span className="bg-orange-500/20 text-orange-400 border border-orange-500/30 px-2 py-0.5 rounded-lg text-xs font-black shrink-0">
                   {currentStore.name}
                 </span>
+                {normalizeDiscountPercent(tickerDiscountPercent) > 0 && (
+                  <span className="bg-red-600 text-white px-2 py-0.5 rounded-md text-[10px] font-black shrink-0">
+                    خصم {normalizeDiscountPercent(tickerDiscountPercent)}%
+                  </span>
+                )}
                 <span className="text-xs font-bold text-slate-200 truncate">
                   {tickerMessage.trim() || currentStore.tickerAnnouncement || "اكتب نص الإعلان الخاص بمتجرك ليظهر هنا في شريط الأخبار المتحرك..."}
                 </span>
               </div>
+            </div>
+
+            {/* Store-wide Discount Percentage Control */}
+            <div className="bg-orange-50/70 border border-orange-200 rounded-2xl p-4 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <label className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                  <Tag className="w-4 h-4 text-red-600" />
+                  <span>نسبة الخصم التلقائي على جميع منتجات متجرك:</span>
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={tickerDiscountPercent}
+                    onChange={(e) => {
+                      setTickerDiscountPercent(e.target.value);
+                      setTickerDiscountTouched(true);
+                    }}
+                    placeholder="0"
+                    className="w-20 py-1.5 px-2.5 bg-white border border-slate-300 rounded-xl text-xs font-black text-center text-slate-900 focus:outline-hidden focus:border-orange-500"
+                  />
+                  <span className="text-xs font-black text-slate-700">%</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[0, 10, 15, 20, 25, 30, 50].map((val) => {
+                  const active = normalizeDiscountPercent(tickerDiscountPercent) === val;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => {
+                        setTickerDiscountPercent(val > 0 ? String(val) : "");
+                        setTickerDiscountTouched(true);
+                        if (val > 0 && !tickerMessage.trim()) {
+                          setTickerMessage(`خصم خاص ${val}% على جميع منتجات المتجر! 🔥`);
+                        }
+                      }}
+                      className={`text-[11px] font-black py-1 px-3 rounded-xl border transition-all cursor-pointer ${
+                        active
+                          ? val === 0
+                            ? "bg-slate-800 text-white border-slate-800"
+                            : "bg-red-600 text-white border-red-600 shadow-xs"
+                          : "bg-white hover:bg-orange-100 text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      {val === 0 ? "بدون خصم" : `${val}%`}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] font-bold text-slate-600">
+                عند تفعيل نسبة الخصم يظهر للزبائن على كل منتج في متجرك السعر قبل الخصم مشطوباً والسعر بعد الخصم تلقائياً، ويتم تطبيقه في السلة والطلبات.
+              </p>
             </div>
 
             {/* Input & Action Section */}
@@ -1690,7 +1795,14 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
               <div className="relative">
                 <textarea
                   value={tickerMessage}
-                  onChange={(e) => setTickerMessage(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setTickerMessage(nextVal);
+                    if (!tickerDiscountTouched) {
+                      const detected = extractDiscountPercentFromText(nextVal);
+                      setTickerDiscountPercent(detected > 0 ? String(detected) : "");
+                    }
+                  }}
                   placeholder="مثال: ترقبوا العرض الكبير يوم الخميس: اشتري وجبة عائلية واحصل على الثانية مجاناً!"
                   rows={3}
                   maxLength={180}
@@ -1719,6 +1831,11 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                       type="button"
                       onClick={() => {
                         setTickerMessage(preset);
+                        const detected = extractDiscountPercentFromText(preset);
+                        if (detected > 0) {
+                          setTickerDiscountPercent(String(detected));
+                          setTickerDiscountTouched(true);
+                        }
                       }}
                       className="text-[11px] py-1.5 px-3 bg-slate-100 hover:bg-orange-50 hover:text-orange-700 hover:border-orange-200 border border-slate-200 rounded-xl transition-all cursor-pointer font-bold text-slate-700"
                     >
@@ -1736,27 +1853,27 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                   className="py-3 px-6 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer"
                 >
                   <Megaphone className="w-4 h-4" />
-                  <span>حفظ وتحديث الشريط الإخباري فوراً 💾</span>
+                  <span>حفظ وتحديث العرض والخصم فوراً 💾</span>
                 </button>
 
-                {currentStore.tickerAnnouncement && (
+                {(currentStore.tickerAnnouncement || getStoreDiscountPercent(currentStore) > 0) && (
                   <button
                     type="button"
                     onClick={() => {
-                      if (confirm("هل ترغب بمسح رسالتك من الشريط الإخباري؟")) {
-                        handleSaveTickerMessage("");
+                      if (confirm("هل ترغب بإلغاء العرض والخصم وإعادة الأسعار لوضعها الطبيعي؟")) {
+                        handleSaveTickerMessage("", 0);
                       }
                     }}
                     className="py-3 px-4 bg-slate-100 hover:bg-red-50 hover:text-red-600 text-slate-600 font-black text-xs rounded-xl transition-all cursor-pointer"
                   >
-                    مسح الرسالة
+                    إلغاء العرض والخصم
                   </button>
                 )}
 
                 {tickerSavedSuccess && (
                   <span className="text-xs font-black text-emerald-600 flex items-center gap-1 animate-scale-in">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>تم حفظ وتحديث الشريط بنجاح! يظهر الآن لجميع الزبائن.</span>
+                    <span>تم حفظ العرض والخصم بنجاح! يظهر الآن لجميع الزبائن.</span>
                   </span>
                 )}
               </div>

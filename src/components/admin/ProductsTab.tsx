@@ -23,6 +23,7 @@ import {
 import { Category, Product, Store, StoreAddition, StoreSize } from "../../types";
 import { ImageUploader } from "../ImageUploader";
 import { matchesArabicSearch } from "../../utils/arabicSearch";
+import { getEffectiveProductPricing } from "../../utils/pricing";
 
 interface ProductsTabProps {
   products: Product[];
@@ -424,25 +425,43 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
                       className="w-full h-full object-cover"
                     />
 
-                    {/* Pending review badge */}
-                    {isPending ? (
-                      <span className="absolute top-2 right-2 bg-amber-500 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-md flex items-center gap-1 animate-pulse">
-                        <span>⏳</span>
-                        <span>بانتظار موافقة الإدارة</span>
-                      </span>
-                    ) : isRejected ? (
-                      <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md">
-                        مرفوض من الإدارة ✕
-                      </span>
-                    ) : prod.isOffer ? (
-                      <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md">
-                        {prod.offerLabel || "عرض خاص"}
-                      </span>
-                    ) : (
-                      <span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md">
-                        معتمد ومعروض ✓
-                      </span>
-                    )}
+                    {(() => {
+                      const eff = getEffectiveProductPricing(prod, store);
+                      if (isPending) {
+                        return (
+                          <span className="absolute top-2 right-2 bg-amber-500 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-md flex items-center gap-1 animate-pulse">
+                            <span>⏳</span>
+                            <span>بانتظار موافقة الإدارة</span>
+                          </span>
+                        );
+                      }
+                      if (isRejected) {
+                        return (
+                          <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md">
+                            مرفوض من الإدارة ✕
+                          </span>
+                        );
+                      }
+                      if (eff.hasDiscount && eff.badgeLabel) {
+                        return (
+                          <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md">
+                            {eff.badgeLabel}
+                          </span>
+                        );
+                      }
+                      if (prod.isOffer) {
+                        return (
+                          <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md">
+                            {prod.offerLabel || "عرض خاص"}
+                          </span>
+                        );
+                      }
+                      return (
+                        <span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md">
+                          معتمد ومعروض ✓
+                        </span>
+                      );
+                    })()}
 
                     <span className="absolute bottom-2 right-2 bg-slate-900/85 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-lg flex items-center gap-1">
                       <StoreIcon className="w-3 h-3 text-orange-400" />
@@ -457,19 +476,24 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-start justify-between gap-1">
-                    <h4 className="font-black text-xs sm:text-sm text-slate-900 line-clamp-1">
-                      {prod.name}
-                    </h4>
-                    <div className="text-left font-black text-xs text-orange-600 shrink-0">
-                      {prod.price.toLocaleString()} {currency}
-                      {prod.isOffer && prod.originalPrice && (
-                        <span className="block text-[10px] text-slate-400 line-through font-normal">
-                          {prod.originalPrice.toLocaleString()} {currency}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  {(() => {
+                    const eff = getEffectiveProductPricing(prod, store);
+                    return (
+                      <div className="flex items-start justify-between gap-1">
+                        <h4 className="font-black text-xs sm:text-sm text-slate-900 line-clamp-1">
+                          {prod.name}
+                        </h4>
+                        <div className={`text-left font-black text-xs shrink-0 ${eff.hasDiscount ? "text-red-600" : "text-orange-600"}`}>
+                          {eff.finalPrice.toLocaleString()} {currency}
+                          {eff.hasDiscount && eff.originalPrice && (
+                            <span className="block text-[10px] text-slate-400 line-through font-normal">
+                              {eff.originalPrice.toLocaleString()} {currency}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <p className="text-[11px] text-slate-500 mt-1 line-clamp-2">
                     {prod.description || "لا يوجد وصف للصنف"}

@@ -62,6 +62,7 @@ export interface Store {
   isService?: boolean;
   neighborhood?: string;
   tickerAnnouncement?: string; // رسالة الشريط الإخباري (مثل: ترقبوا العروض يوم كذا، أو ترقبوا العرض الكبير يوم الخميس)
+  discountPercent?: number; // نسبة الخصم المئوية على جميع منتجات المتجر (0 لإلغاء الخصم)
   isHidden?: boolean;
 }
 
@@ -87,6 +88,8 @@ export interface CartItem {
   selectedSize?: StoreSize;
   selectedAdditions?: StoreAddition[];
   totalItemPrice: number;
+  originalItemPrice?: number;
+  appliedDiscountPercent?: number;
 }
 
 export interface UserProfile {

@@ -19,6 +19,7 @@ import {
   HeartHandshake
 } from "lucide-react";
 import { Product, Store } from "../types";
+import { getEffectiveProductPricing } from "../utils/pricing";
 
 interface SmartAIAssistantModalProps {
   isOpen: boolean;
@@ -316,11 +317,15 @@ export const SmartAIAssistantModal: React.FC<SmartAIAssistantModalProps> = ({
                           referrerPolicy="no-referrer"
                           className={`w-full h-full object-cover ${isOutOfStock ? "grayscale-[60%]" : ""}`}
                         />
-                        {prod.isOffer && (
-                          <span className="absolute top-1 right-1 bg-red-600 text-white text-[8px] font-black px-1 rounded-sm">
-                            عرض 🔥
-                          </span>
-                        )}
+                        {(() => {
+                          const eff = getEffectiveProductPricing(prod, store);
+                          if (!eff.hasDiscount && !prod.isOffer) return null;
+                          return (
+                            <span className="absolute top-1 right-1 bg-red-600 text-white text-[8px] font-black px-1 rounded-sm">
+                              {eff.badgeLabel || "عرض 🔥"}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-0.5">
@@ -348,16 +353,21 @@ export const SmartAIAssistantModal: React.FC<SmartAIAssistantModalProps> = ({
 
                     {/* Price and Add to Cart Action */}
                     <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                      <div>
-                        <span className="text-xs sm:text-sm font-black text-slate-900 font-mono">
-                          {prod.price.toLocaleString()} {currency}
-                        </span>
-                        {prod.originalPrice && (
-                          <span className="block text-[9px] text-slate-400 line-through font-mono">
-                            {prod.originalPrice.toLocaleString()} {currency}
-                          </span>
-                        )}
-                      </div>
+                      {(() => {
+                        const eff = getEffectiveProductPricing(prod, store);
+                        return (
+                          <div>
+                            <span className={`text-xs sm:text-sm font-black font-mono ${eff.hasDiscount ? "text-red-600" : "text-slate-900"}`}>
+                              {eff.finalPrice.toLocaleString()} {currency}
+                            </span>
+                            {eff.hasDiscount && eff.originalPrice && (
+                              <span className="block text-[9px] text-slate-400 line-through font-mono">
+                                {eff.originalPrice.toLocaleString()} {currency}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       <div className="flex items-center gap-1.5">
                         {store && (
