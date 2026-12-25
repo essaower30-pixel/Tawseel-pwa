@@ -67,6 +67,7 @@ import {
 import { AppUpdateModal } from "../AppUpdateModal";
 import { cleanSlateOnServer, restoreDefaultsOnServer } from "../../utils/apiSync";
 import { cleanSlateFirestore, reseedFirestoreDemoData } from "../../services/firebaseService";
+import { buildCanonicalCustomerId, normalizeCustomerPhone } from "../../utils/customerDedup";
 
 interface SettingsTabProps {
   currentSubView: "customers" | "logs" | "settings" | "share";
@@ -539,28 +540,32 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   // Build unified customer list merging manual registrations + orders
   const customerMap: Record<string, { name: string; phone: string; count: number; total: number; landmark?: string; details?: string; notes?: string; source: "admin" | "app"; id?: string }> = {};
 
-  // First seed with manually registered customers
+  // First seed with manually registered customers (keyed by normalized phone)
   registeredCustomers.forEach(rc => {
-    customerMap[rc.phone] = {
-      id: rc.id,
-      name: rc.name,
-      phone: rc.phone,
-      count: rc.totalOrdersCount || 0,
-      total: rc.totalSpent || 0,
-      landmark: rc.addressLandmark,
-      details: rc.addressDetails,
-      notes: rc.notes || "تم التسجيل بمساعدة الإدارة",
+    const key = normalizeCustomerPhone(rc.phone) || rc.phone;
+    if (!key) return;
+    const existing = customerMap[key];
+    customerMap[key] = {
+      id: existing?.id || rc.id,
+      name: rc.name || existing?.name || "زبون",
+      phone: normalizeCustomerPhone(rc.phone) || rc.phone,
+      count: Math.max(existing?.count || 0, rc.totalOrdersCount || 0),
+      total: Math.max(existing?.total || 0, rc.totalSpent || 0),
+      landmark: rc.addressLandmark || existing?.landmark,
+      details: rc.addressDetails || existing?.details,
+      notes: rc.notes || existing?.notes || "تم التسجيل بمساعدة الإدارة",
       source: "admin"
     };
   });
 
-  // Next augment with order records
+  // Next augment with order records (keyed by normalized phone)
   orders.forEach(o => {
     if (o.customerPhone) {
-      if (!customerMap[o.customerPhone]) {
-        customerMap[o.customerPhone] = {
+      const key = normalizeCustomerPhone(o.customerPhone) || o.customerPhone;
+      if (!customerMap[key]) {
+        customerMap[key] = {
           name: o.customerName || "زبون",
-          phone: o.customerPhone,
+          phone: key,
           count: 0,
           total: 0,
           landmark: o.addressLandmark,
@@ -569,13 +574,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           source: "app"
         };
       }
-      customerMap[o.customerPhone].count += 1;
-      customerMap[o.customerPhone].total += o.total || 0;
-      if (!customerMap[o.customerPhone].name && o.customerName) {
-        customerMap[o.customerPhone].name = o.customerName;
+      customerMap[key].count += 1;
+      customerMap[key].total += o.total || 0;
+      if (!customerMap[key].name && o.customerName) {
+        customerMap[key].name = o.customerName;
       }
-      if (!customerMap[o.customerPhone].landmark && o.addressLandmark) {
-        customerMap[o.customerPhone].landmark = o.addressLandmark;
+      if (!customerMap[key].landmark && o.addressLandmark) {
+        customerMap[key].landmark = o.addressLandmark;
       }
     }
   });
@@ -583,9 +588,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const allCustomersList = Object.values(customerMap);
 
   const filteredCustomers = allCustomersList.filter(c => {
+    const normSearch = normalizeCustomerPhone(customerSearch);
     const matchesSearch = 
       c.name.toLowerCase().includes(customerSearch.toLowerCase()) ||
       c.phone.includes(customerSearch) ||
+      (normSearch.length > 0 && normalizeCustomerPhone(c.phone).includes(normSearch)) ||
       (c.landmark && c.landmark.toLowerCase().includes(customerSearch.toLowerCase())) ||
       (c.notes && c.notes.toLowerCase().includes(customerSearch.toLowerCase()));
     
@@ -608,10 +615,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   };
 
   const openEditCustomerModal = (cust: any) => {
-    const existing = registeredCustomers.find(rc => rc.phone === cust.phone) || {
-      id: cust.id || `cust_${Date.now()}`,
+    const normPhone = normalizeCustomerPhone(cust.phone);
+    const existing = registeredCustomers.find(rc => normalizeCustomerPhone(rc.phone) === normPhone) || {
+      id: cust.id || buildCanonicalCustomerId(normPhone || cust.phone),
       name: cust.name,
-      phone: cust.phone,
+      phone: normPhone || cust.phone,
       addressLandmark: cust.landmark || regions[0] || "وسط البلد",
       addressDetails: cust.details || "",
       notes: cust.notes || "",
@@ -633,20 +641,36 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     e.preventDefault();
     if (!cName.trim() || !cPhone.trim()) return;
 
+    const normalizedPhone = normalizeCustomerPhone(cPhone.trim()) || cPhone.trim();
+    const matchedExisting = registeredCustomers.find(
+      rc => normalizeCustomerPhone(rc.phone) === normalizedPhone
+    );
+
     if (editingCustomer && onUpdateCustomer) {
       onUpdateCustomer({
         ...editingCustomer,
         name: cName.trim(),
-        phone: cPhone.trim(),
+        phone: normalizedPhone,
         addressLandmark: cLandmark,
         addressDetails: cAddressDetails.trim(),
         notes: cNotes.trim()
       });
+    } else if (matchedExisting && onUpdateCustomer) {
+      const updatedCust: RegisteredCustomer = {
+        ...matchedExisting,
+        name: cName.trim(),
+        phone: normalizedPhone,
+        addressLandmark: cLandmark,
+        addressDetails: cAddressDetails.trim(),
+        notes: cNotes.trim()
+      };
+      onUpdateCustomer(updatedCust);
+      setSelectedCustomerForWA(updatedCust);
     } else if (onAddCustomer) {
       const newCust: RegisteredCustomer = {
-        id: `cust_${Date.now()}`,
+        id: buildCanonicalCustomerId(normalizedPhone),
         name: cName.trim(),
-        phone: cPhone.trim(),
+        phone: normalizedPhone,
         addressLandmark: cLandmark,
         addressDetails: cAddressDetails.trim(),
         notes: cNotes.trim(),
@@ -664,7 +688,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   const handleDeleteCustomerClick = (phone: string, id?: string) => {
     if (confirm("هل أنت متأكد من حذف هذا الزبون من السجل؟")) {
-      const targetId = id || registeredCustomers.find(rc => rc.phone === phone)?.id;
+      const normPhone = normalizeCustomerPhone(phone);
+      const targetId = id || registeredCustomers.find(rc => normalizeCustomerPhone(rc.phone) === normPhone)?.id;
       if (targetId && onDeleteCustomer) {
         onDeleteCustomer(targetId);
       }

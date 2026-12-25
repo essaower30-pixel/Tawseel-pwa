@@ -40,6 +40,11 @@ import {
   fetchStaffFromFirestore,
   saveCustomerToFirestore
 } from "../services/firebaseService";
+import {
+  buildCanonicalCustomerId,
+  deduplicateCustomers,
+  normalizeCustomerPhone
+} from "../utils/customerDedup";
 import { fetchDriversFromServer } from "../utils/apiSync";
 import { 
   getLatestUpdate, 
@@ -609,17 +614,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const rawC = localStorage.getItem("tw_registered_customers");
       const parsed = rawC ? JSON.parse(rawC) : [];
-      registeredCustomers = [...initialCustomers, ...parsed].filter(c => !deletedCustPhones.includes(cleanPhone(c.phone)));
+      registeredCustomers = deduplicateCustomers(
+        [...initialCustomers, ...(Array.isArray(parsed) ? parsed : [])].filter(
+          (c) => !deletedCustPhones.includes(normalizeCustomerPhone(c.phone)) && !deletedCustPhones.includes(cleanPhone(c.phone))
+        )
+      ).unique;
 
       // Also include current saved user profile if customer and not deleted
       const rawProfile = localStorage.getItem("tw_customer_user") || localStorage.getItem("tw_user_profile");
       if (rawProfile) {
         const parsedP = JSON.parse(rawProfile);
-        if (parsedP && parsedP.phone && !deletedCustPhones.includes(cleanPhone(parsedP.phone)) && !registeredCustomers.some(c => cleanPhone(c.phone) === cleanPhone(parsedP.phone))) {
+        const normProfilePhone = normalizeCustomerPhone(parsedP?.phone);
+        if (
+          parsedP &&
+          normProfilePhone &&
+          !deletedCustPhones.includes(normProfilePhone) &&
+          !deletedCustPhones.includes(cleanPhone(parsedP.phone)) &&
+          !registeredCustomers.some((c) => normalizeCustomerPhone(c.phone) === normProfilePhone)
+        ) {
           registeredCustomers.push({
-            id: parsedP.id || "cust_saved",
+            id: parsedP.id || buildCanonicalCustomerId(normProfilePhone),
             name: parsedP.name || "زبون متسوق",
-            phone: parsedP.phone,
+            phone: normProfilePhone,
             pin: parsedP.pin || "1234",
             password: parsedP.password || parsedP.pin || "1234",
             totalOrdersCount: 0
@@ -627,15 +643,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
       }
     } catch {
-      registeredCustomers = initialCustomers.filter(c => !deletedCustPhones.includes(cleanPhone(c.phone)));
+      registeredCustomers = deduplicateCustomers(
+        initialCustomers.filter((c) => !deletedCustPhones.includes(normalizeCustomerPhone(c.phone)))
+      ).unique;
     }
 
-    registeredCustomers = registeredCustomers.filter(c => !deletedCustPhones.includes(cleanPhone(c.phone)));
+    registeredCustomers = registeredCustomers.filter(
+      (c) => !deletedCustPhones.includes(normalizeCustomerPhone(c.phone)) && !deletedCustPhones.includes(cleanPhone(c.phone))
+    );
 
-    // Match customer by phone or exact username
+    const targetNormPhone = normalizeCustomerPhone(phoneCleaned || effectivePhoneRaw);
+
+    // Match customer by normalized phone or exact username
     let matchedCustomer = registeredCustomers.find((c) => {
-      const cPhoneClean = cleanPhone(c.phone || "");
-      const phoneMatch = cPhoneClean && (cPhoneClean === phoneCleaned || c.phone === effectivePhoneRaw);
+      const cPhoneNorm = normalizeCustomerPhone(c.phone || "");
+      const phoneMatch = Boolean(cPhoneNorm && targetNormPhone && cPhoneNorm === targetNormPhone);
       const userMatch = effectiveUserEntered && (
         (c.username && c.username.toLowerCase() === effectiveUserEntered.toLowerCase()) ||
         (c.name && c.name.toLowerCase() === effectiveUserEntered.toLowerCase())
@@ -648,17 +670,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       try {
         const cloudCusts = await fetchCustomersFromFirestore();
         if (cloudCusts.length > 0) {
-          const idMap = new Map<string, RegisteredCustomer>();
-          registeredCustomers.forEach(c => idMap.set(c.id, c));
-          cloudCusts.forEach(c => idMap.set(c.id, c));
-          registeredCustomers = Array.from(idMap.values());
+          registeredCustomers = deduplicateCustomers(
+            [...registeredCustomers, ...cloudCusts].filter(
+              (c) => !deletedCustPhones.includes(normalizeCustomerPhone(c.phone)) && !deletedCustPhones.includes(cleanPhone(c.phone))
+            )
+          ).unique;
           try {
             localStorage.setItem("tw_registered_customers", JSON.stringify(registeredCustomers));
           } catch {}
 
           matchedCustomer = registeredCustomers.find((c) => {
-            const cPhoneClean = cleanPhone(c.phone || "");
-            const phoneMatch = cPhoneClean && (cPhoneClean === phoneCleaned || c.phone === effectivePhoneRaw);
+            const cPhoneNorm = normalizeCustomerPhone(c.phone || "");
+            const phoneMatch = Boolean(cPhoneNorm && targetNormPhone && cPhoneNorm === targetNormPhone);
             const userMatch = effectiveUserEntered && (
               (c.username && c.username.toLowerCase() === effectiveUserEntered.toLowerCase()) ||
               (c.name && c.name.toLowerCase() === effectiveUserEntered.toLowerCase())
@@ -714,37 +737,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     // E. تسجيل ودخول فوري مباشر كزبون إذا تم إدخال رقم هاتف وباسوورد
     // -----------------------------------------------------------------------
     if ((phoneCleaned.length >= 7 || effectivePhoneRaw.length >= 7) && passEntered.length >= 1) {
-      const finalPhone = phoneCleaned || effectivePhoneRaw;
+      const finalPhone = normalizeCustomerPhone(phoneCleaned || effectivePhoneRaw) || phoneCleaned || effectivePhoneRaw;
       const validName = effectiveUserEntered || (finalPhone.startsWith("09") ? `زبون ${finalPhone.slice(-4)}` : "زبون متسوق");
-      
+
+      const existingLocal = registeredCustomers.find((c) => normalizeCustomerPhone(c.phone) === finalPhone);
       const newCustRecord: RegisteredCustomer = {
-        id: "cust_" + Date.now(),
+        ...(existingLocal || {}),
+        id: existingLocal?.id || buildCanonicalCustomerId(finalPhone),
         name: validName,
         phone: finalPhone,
         pin: passEntered,
         password: passwordInput.trim(),
-        registeredAt: new Date().toISOString(),
+        registeredAt: existingLocal?.registeredAt || new Date().toISOString(),
         lastLogin: new Date().toISOString(),
-        totalOrdersCount: 0
+        totalOrdersCount: existingLocal?.totalOrdersCount || 0
       };
 
-      // Auto-save this customer locally and to Firestore
+      // Auto-save this customer locally (strictly deduplicated by normalized phone) and to Firestore
       try {
         const rawC = localStorage.getItem("tw_registered_customers");
-        const list = rawC ? JSON.parse(rawC) : [];
-        const existingIdx = list.findIndex((c: any) => cleanPhone(c.phone) === finalPhone);
-        if (existingIdx >= 0) {
-          list[existingIdx].name = validName;
-          list[existingIdx].pin = passEntered;
-          list[existingIdx].password = passwordInput.trim();
-          list[existingIdx].lastLogin = newCustRecord.lastLogin;
-        } else {
-          list.push(newCustRecord);
-        }
-        localStorage.setItem("tw_registered_customers", JSON.stringify(list));
+        const parsedList = rawC ? JSON.parse(rawC) : [];
+        const deduped = deduplicateCustomers([...(Array.isArray(parsedList) ? parsedList : []), newCustRecord]).unique;
+        localStorage.setItem("tw_registered_customers", JSON.stringify(deduped));
       } catch {}
 
-      // Background cloud save
+      // Background cloud save (merges/deduplicates in Firestore too)
       saveCustomerToFirestore(newCustRecord).catch(() => {});
 
       localStorage.setItem("tw_saved_customer_name", validName);
@@ -963,41 +980,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } catch {}
 
       const custMap = new Map<string, RegisteredCustomer>();
+      const upsertCust = (c: RegisteredCustomer) => {
+        const normP = normalizeCustomerPhone(c.phone);
+        if (!normP || deletedCustPhones.includes(normP) || deletedCustPhones.includes(cleanPhone(c.phone))) return;
+        const prev = custMap.get(normP);
+        custMap.set(normP, prev ? deduplicateCustomers([prev, c]).unique[0] : { ...c, phone: normP });
+      };
       try {
         const rawC = localStorage.getItem("tw_registered_customers");
         const parsedC = rawC ? JSON.parse(rawC) : [];
-        [...initialCustomers, ...parsedC].forEach((c: RegisteredCustomer) => {
-          if (!deletedCustPhones.includes(cleanPhone(c.phone))) {
-            custMap.set(c.id || cleanPhone(c.phone), c);
-          }
-        });
+        [...initialCustomers, ...(Array.isArray(parsedC) ? parsedC : [])].forEach(upsertCust);
         const rawProfile =
           localStorage.getItem("tw_customer_user") || localStorage.getItem("tw_user_profile");
         if (rawProfile) {
           const parsedP = JSON.parse(rawProfile);
-          if (parsedP?.phone && !deletedCustPhones.includes(cleanPhone(parsedP.phone))) {
-            const pKey = parsedP.id || cleanPhone(parsedP.phone);
-            if (!custMap.has(pKey)) {
-              custMap.set(pKey, {
-                id: parsedP.id || "cust_saved",
-                name: parsedP.name || "زبون متسوق",
-                phone: parsedP.phone,
-                pin: parsedP.pin || "1234",
-                password: parsedP.password || parsedP.pin || "1234",
-                totalOrdersCount: 0
-              });
-            }
+          const normP = normalizeCustomerPhone(parsedP?.phone);
+          if (normP && !custMap.has(normP)) {
+            upsertCust({
+              id: parsedP.id || buildCanonicalCustomerId(normP),
+              name: parsedP.name || "زبون متسوق",
+              phone: normP,
+              pin: parsedP.pin || "1234",
+              password: parsedP.password || parsedP.pin || "1234",
+              totalOrdersCount: 0
+            });
           }
         }
       } catch {}
 
       try {
         const cloudCusts = await fetchCustomersFromFirestore();
-        cloudCusts.forEach((c) => {
-          if (!deletedCustPhones.includes(cleanPhone(c.phone))) {
-            custMap.set(c.id || cleanPhone(c.phone), c);
-          }
-        });
+        cloudCusts.forEach(upsertCust);
       } catch {}
 
       Array.from(custMap.values()).forEach((c) => {
@@ -1221,11 +1234,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    // C. Register as Customer (Default)
-    const newCust: RegisteredCustomer = {
-      id: "cust_" + Date.now(),
+    // C. Register as Customer (Default) — canonical ID & phone deduplication
+    const normRegPhone = normalizeCustomerPhone(phone) || phone;
+    let newCust: RegisteredCustomer = {
+      id: buildCanonicalCustomerId(normRegPhone),
       name,
-      phone,
+      phone: normRegPhone,
       pin: pass,
       password: pass,
       registeredAt: new Date().toISOString(),
@@ -1235,14 +1249,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     try {
       const rawC = localStorage.getItem("tw_registered_customers");
-      const list = rawC ? JSON.parse(rawC) : [];
-      const existingIdx = list.findIndex((c: any) => cleanPhone(c.phone) === phone);
-      if (existingIdx >= 0) {
-        list[existingIdx] = { ...list[existingIdx], ...newCust };
-      } else {
-        list.push(newCust);
-      }
-      localStorage.setItem("tw_registered_customers", JSON.stringify(list));
+      const parsedList = rawC ? JSON.parse(rawC) : [];
+      const deduped = deduplicateCustomers([...(Array.isArray(parsedList) ? parsedList : []), newCust]).unique;
+      const mergedMatch = deduped.find((c) => normalizeCustomerPhone(c.phone) === normRegPhone);
+      if (mergedMatch) newCust = mergedMatch;
+      localStorage.setItem("tw_registered_customers", JSON.stringify(deduped));
     } catch {}
 
     saveCustomerToFirestore(newCust).catch(() => {});

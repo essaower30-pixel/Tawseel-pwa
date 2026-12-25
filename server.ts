@@ -1655,9 +1655,51 @@ app.delete("/api/drivers/:id", (req, res) => {
 });
 
 // 10b. API: Registered Customers
+function normalizeServerCustomerPhone(p?: string): string {
+  if (!p) return "";
+  let digits = String(p).replace(/[^0-9]/g, "");
+  if (digits.startsWith("00963")) {
+    digits = digits.slice(5);
+    if (digits.startsWith("0")) digits = digits.slice(1);
+    return digits.startsWith("9") ? `0${digits}` : digits;
+  }
+  if (digits.startsWith("963")) {
+    digits = digits.slice(3);
+    if (digits.startsWith("0")) digits = digits.slice(1);
+    return digits.startsWith("9") ? `0${digits}` : digits;
+  }
+  if (digits.length === 9 && digits.startsWith("9")) {
+    return `0${digits}`;
+  }
+  return digits;
+}
+
+function dedupeServerCustomers(customers: any[]): any[] {
+  const byPhone = new Map<string, any>();
+  for (const c of customers || []) {
+    if (!c) continue;
+    const norm = normalizeServerCustomerPhone(c.phone);
+    const key = norm || `id:${c.id}`;
+    if (byPhone.has(key)) {
+      const prev = byPhone.get(key);
+      byPhone.set(key, {
+        ...prev,
+        ...c,
+        id: prev.id || c.id,
+        phone: norm || c.phone || prev.phone,
+        totalOrdersCount: Math.max(prev.totalOrdersCount || 0, c.totalOrdersCount || 0),
+        totalSpent: Math.max(prev.totalSpent || 0, c.totalSpent || 0)
+      });
+    } else {
+      byPhone.set(key, norm ? { ...c, phone: norm } : c);
+    }
+  }
+  return Array.from(byPhone.values());
+}
+
 app.get("/api/customers", (req, res) => {
   const data = readServerData();
-  res.json(data.customers || []);
+  res.json(dedupeServerCustomers(data.customers || []));
 });
 
 app.post("/api/customers", (req, res) => {
@@ -1668,29 +1710,35 @@ app.post("/api/customers", (req, res) => {
   const data = readServerData();
   if (!data.customers) data.customers = [];
 
-  const cleanP = (p?: string) => (p || "").replace(/[^0-9]/g, "");
-  const targetPhone = cleanP(newCust.phone);
+  const targetPhone = normalizeServerCustomerPhone(newCust.phone);
+  const normalizedNew = targetPhone ? { ...newCust, phone: targetPhone } : newCust;
 
   const existingIdx = data.customers.findIndex((c: any) => {
-    if (c.id === newCust.id) return true;
-    if (targetPhone && cleanP(c.phone) === targetPhone) return true;
+    if (c.id === normalizedNew.id) return true;
+    if (targetPhone && normalizeServerCustomerPhone(c.phone) === targetPhone) return true;
     return false;
   });
 
   if (existingIdx >= 0) {
-    data.customers[existingIdx] = { ...data.customers[existingIdx], ...newCust };
+    const prev = data.customers[existingIdx];
+    data.customers[existingIdx] = {
+      ...prev,
+      ...normalizedNew,
+      id: prev.id || normalizedNew.id
+    };
   } else {
-    data.customers.push(newCust);
+    data.customers.push(normalizedNew);
   }
 
+  data.customers = dedupeServerCustomers(data.customers);
   writeServerData(data);
-  res.json({ success: true, customer: newCust });
+  res.json({ success: true, customer: normalizedNew });
 });
 
 app.delete("/api/customers/:idOrPhone", (req, res) => {
   const target = req.params.idOrPhone;
   const data = readServerData();
-  const cleanP = (p?: string) => (p || "").replace(/[^0-9]/g, "");
+  const cleanP = (p?: string) => normalizeServerCustomerPhone(p);
   const targetClean = cleanP(target);
 
   if (!data.deletedCustomerPhones) data.deletedCustomerPhones = [];

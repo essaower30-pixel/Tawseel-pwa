@@ -14,6 +14,12 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebase";
 import {
+  buildCanonicalCustomerId,
+  deduplicateCustomers,
+  mergeCustomerRecords,
+  normalizeCustomerPhone
+} from "../utils/customerDedup";
+import {
   Order,
   Store,
   Product,
@@ -622,8 +628,39 @@ export async function saveBroadcastToFirestore(broadcast: StoreBroadcast): Promi
 
 export async function saveCustomerToFirestore(customer: RegisteredCustomer): Promise<boolean> {
   try {
-    const docRef = doc(db, "customers", customer.id);
-    await setDoc(docRef, sanitizeForFirestore(customer), { merge: true });
+    const normPhone = normalizeCustomerPhone(customer.phone);
+    let finalCustomer: RegisteredCustomer = normPhone
+      ? { ...customer, phone: normPhone, id: customer.id || buildCanonicalCustomerId(normPhone) }
+      : customer;
+
+    // Deduplicate against any existing Firestore customer documents with the same phone
+    const duplicateDocRefs: any[] = [];
+    if (normPhone) {
+      const custSnap = await getDocs(collection(db, "customers"));
+      custSnap.forEach((d) => {
+        const data = d.data() as RegisteredCustomer;
+        const docRecord: RegisteredCustomer = { ...data, id: data.id || d.id };
+        if (normalizeCustomerPhone(docRecord.phone) === normPhone) {
+          finalCustomer = mergeCustomerRecords(docRecord, finalCustomer);
+          duplicateDocRefs.push({ id: d.id, ref: d.ref });
+        }
+      });
+    }
+
+    const canonicalId = finalCustomer.id || buildCanonicalCustomerId(normPhone);
+    finalCustomer = { ...finalCustomer, id: canonicalId };
+
+    const docRef = doc(db, "customers", canonicalId);
+    await setDoc(docRef, sanitizeForFirestore(finalCustomer), { merge: true });
+
+    // Remove any redundant duplicate docs with different document IDs for the same phone
+    const deletes = duplicateDocRefs
+      .filter((item) => item.id !== canonicalId)
+      .map((item) => deleteDoc(item.ref).catch(() => {}));
+    if (deletes.length > 0) {
+      await Promise.all(deletes);
+    }
+
     return true;
   } catch (err) {
     console.error("Error saving customer to Firestore:", err);
@@ -634,11 +671,37 @@ export async function saveCustomerToFirestore(customer: RegisteredCustomer): Pro
 export async function fetchCustomersFromFirestore(): Promise<RegisteredCustomer[]> {
   try {
     const custSnap = await getDocs(collection(db, "customers"));
-    const list: RegisteredCustomer[] = [];
+    const rawList: RegisteredCustomer[] = [];
+    const refById = new Map<string, any>();
     custSnap.forEach((d) => {
-      list.push(d.data() as RegisteredCustomer);
+      const data = d.data() as RegisteredCustomer;
+      const docId = d.id;
+      const record: RegisteredCustomer = { ...data, id: docId };
+      rawList.push(record);
+      refById.set(docId, d.ref);
     });
-    return list;
+
+    const { unique, duplicateIds, hadDuplicates } = deduplicateCustomers(rawList);
+
+    // Self-heal Firestore if duplicate customer docs exist (e.g. from older app versions)
+    if (hadDuplicates && duplicateIds.length > 0) {
+      Promise.all(
+        unique.map((cust) =>
+          setDoc(doc(db, "customers", cust.id), sanitizeForFirestore(cust), { merge: true }).catch(() => {})
+        )
+      )
+        .then(() =>
+          Promise.all(
+            duplicateIds.map((dupId) => {
+              const ref = refById.get(dupId) || doc(db, "customers", dupId);
+              return deleteDoc(ref).catch(() => {});
+            })
+          )
+        )
+        .catch(() => {});
+    }
+
+    return unique;
   } catch (err) {
     console.warn("Error fetching customers from Firestore:", err);
     return [];
@@ -647,20 +710,19 @@ export async function fetchCustomersFromFirestore(): Promise<RegisteredCustomer[
 
 export async function deleteCustomerFromFirestore(idOrPhone: string): Promise<boolean> {
   try {
-    const cleanP = (p?: string) => (p || "").replace(/[^0-9]/g, "");
-    const targetClean = cleanP(idOrPhone);
+    const targetClean = normalizeCustomerPhone(idOrPhone);
 
     // Try direct doc deletion if id matches
     try {
       await deleteDoc(doc(db, "customers", idOrPhone));
     } catch {}
 
-    // Also find and delete any matching records by phone or ID
+    // Also find and delete any matching records by normalized phone or ID
     const custSnap = await getDocs(collection(db, "customers"));
     const deletePromises: Promise<any>[] = [];
     custSnap.forEach((d) => {
       const data = d.data();
-      const pClean = cleanP(data.phone);
+      const pClean = normalizeCustomerPhone(data.phone);
       if (d.id === idOrPhone || (targetClean && pClean === targetClean) || data.id === idOrPhone) {
         deletePromises.push(deleteDoc(d.ref));
       }

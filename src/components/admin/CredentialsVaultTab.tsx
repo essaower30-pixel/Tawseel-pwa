@@ -25,6 +25,11 @@ import {
 import { DriverMember, RegisteredCustomer, StaffMember, Store } from "../../types";
 import { openWhatsApp } from "../../utils/whatsapp";
 import { getAppUrl } from "../../utils/appUrl";
+import {
+  buildCanonicalCustomerId,
+  deduplicateCustomers,
+  normalizeCustomerPhone
+} from "../../utils/customerDedup";
 
 interface CredentialsVaultTabProps {
   customers: RegisteredCustomer[];
@@ -87,17 +92,23 @@ export const CredentialsVaultTab: React.FC<CredentialsVaultTabProps> = ({
   const [newAddressLandmark, setNewAddressLandmark] = useState("");
   const [newNotes, setNewNotes] = useState("");
 
+  // Guarantee strictly unique customer records by normalized phone number
+  const uniqueCustomers = React.useMemo(
+    () => deduplicateCustomers(customers).unique,
+    [customers]
+  );
+
   // Map all sources into unified Account items
   const allAccounts: AccountItem[] = [
-    ...customers.map((c) => ({
-      id: `cust_${c.id}`,
+    ...uniqueCustomers.map((c) => ({
+      id: `cust_${normalizeCustomerPhone(c.phone) || c.id}`,
       type: "customer" as const,
       typeLabel: "زبون / عميل",
       name: c.name,
       phone: c.phone,
-      username: c.username || `user_${c.phone.slice(-4)}`,
-      password: c.password || c.pin || `pass_${c.phone.slice(-4)}`,
-      pin: c.pin || c.phone.slice(-4),
+      username: c.username || `user_${(normalizeCustomerPhone(c.phone) || c.phone).slice(-4)}`,
+      password: c.password || c.pin || `pass_${(normalizeCustomerPhone(c.phone) || c.phone).slice(-4)}`,
+      pin: c.pin || (normalizeCustomerPhone(c.phone) || c.phone).slice(-4),
       subInfo: c.addressLandmark ? `📍 ${c.addressLandmark}` : undefined,
       notes: c.notes,
       rawRef: c
@@ -260,21 +271,38 @@ ${getAppUrl()}
     const password = newPassword || `pass_${newPhone.slice(-4)}`;
 
     if (newAccountType === "customer") {
-      const newCust: RegisteredCustomer = {
-        id: `cust_${Date.now()}`,
-        name: newName,
-        phone: newPhone,
-        username,
-        password,
-        pin: password,
-        addressLandmark: newAddressLandmark,
-        notes: newNotes,
-        registeredBy: "المدير العام",
-        registeredAt: new Date().toISOString().split("T")[0],
-        totalOrdersCount: 0,
-        totalSpent: 0
-      };
-      onAddCustomer(newCust);
+      const normPhone = normalizeCustomerPhone(newPhone) || newPhone.trim();
+      const existing = uniqueCustomers.find(
+        (c) => normalizeCustomerPhone(c.phone) === normPhone
+      );
+      if (existing) {
+        onUpdateCustomer({
+          ...existing,
+          name: newName,
+          phone: normPhone,
+          username: newUsername || existing.username || username,
+          password: newPassword || existing.password || password,
+          pin: newPassword || existing.pin || password,
+          addressLandmark: newAddressLandmark || existing.addressLandmark,
+          notes: newNotes || existing.notes
+        });
+      } else {
+        const newCust: RegisteredCustomer = {
+          id: buildCanonicalCustomerId(normPhone),
+          name: newName,
+          phone: normPhone,
+          username,
+          password,
+          pin: password,
+          addressLandmark: newAddressLandmark,
+          notes: newNotes,
+          registeredBy: "المدير العام",
+          registeredAt: new Date().toISOString().split("T")[0],
+          totalOrdersCount: 0,
+          totalSpent: 0
+        };
+        onAddCustomer(newCust);
+      }
     }
 
     setShowAddModal(false);
@@ -342,7 +370,7 @@ ${getAppUrl()}
         <div className="flex items-center flex-wrap gap-1.5 overflow-x-auto scrollbar-none pb-1 md:pb-0">
           {[
             { id: "all", label: "كافة الحسابات", count: allAccounts.length },
-            { id: "customers", label: "👥 الزبائن", count: customers.length },
+            { id: "customers", label: "👥 الزبائن", count: uniqueCustomers.length },
             { id: "stores", label: "🏪 المتاجر", count: stores.length },
             { id: "drivers", label: "🛵 الكباتن", count: drivers.length },
             { id: "staff", label: "🔑 طاقم الإدارة", count: staff.length }

@@ -1,41 +1,466 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Orders collection: customers create, admin/stores/drivers update status
-    match /orders/{orderId} {
-      allow read, write: if true;
-    }
-    // Stores collection: stores and products
-    match /stores/{storeId} {
-      allow read, write: if true;
-    }
-    // Drivers collection: drivers profiles and status
-    match /drivers/{driverId} {
-      allow read, write: if true;
-    }
-    // Registrations collection (store/driver join requests)
-    match /registrations/{regId} {
-      allow read, write: if true;
-    }
-    // Reviews collection
-    match /reviews/{reviewId} {
-      allow read, write: if true;
-    }
-    // Broadcasts and notifications
-    match /broadcasts/{broadcastId} {
-      allow read, write: if true;
-    }
-    // Users & profiles
-    match /users/{userId} {
-      allow read, write: if true;
-    }
-    // App settings & nodes
-    match /settings/{settingId} {
-      allow read, write: if true;
-    }
-    // General fallback
+
+    // =========================================================================
+    // Default Deny Safety Net
+    // Blocks access to any undeclared or arbitrary collection/document path.
+    // =========================================================================
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // NOTE ON CURRENT AUTH ARCHITECTURE (STAGE 1 ZERO-DOWNTIME RULES):
+    // This app currently authenticates via custom phone/PIN records rather
+    // than Firebase Authentication (request.auth is currently null in clients).
+    // These rules harden all 14 active collections against unknown-path writes,
+    // malformed IDs, oversized payloads, invalid field types, and invalid
+    // enums WITHOUT locking out live users.
+    //
+    // STAGE 2 (after migrating sign-in to Firebase Authentication):
+    // Restrict read/write on customers, staff, orders, and settings/systemStatus
+    // to verified Firebase Auth identities (request.auth != null) and isAdmin().
+    // =========================================================================
+
+    // --- Shared Static Validation Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidCouponId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\p{Arabic}-]+$');
+    }
+
+    function optStr(d, key, maxLen) {
+      return !(key in d) || d[key] == null || (d[key] is string && d[key].size() <= maxLen);
+    }
+
+    function optNum(d, key, minVal, maxVal) {
+      return !(key in d) || d[key] == null || (d[key] is number && d[key] >= minVal && d[key] <= maxVal);
+    }
+
+    function optBool(d, key) {
+      return !(key in d) || d[key] == null || (d[key] is bool);
+    }
+
+    function optList(d, key, maxLen) {
+      return !(key in d) || d[key] == null || (d[key] is list && d[key].size() <= maxLen);
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidOrder(d) {
+      return d is map &&
+        d.keys().size() <= 45 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'storeId', 128) &&
+        optStr(d, 'storeName', 200) &&
+        optStr(d, 'storePhone', 40) &&
+        optList(d, 'items', 200) &&
+        optNum(d, 'subtotal', 0, 1000000000) &&
+        optNum(d, 'deliveryFee', 0, 100000000) &&
+        optNum(d, 'discount', 0, 1000000000) &&
+        optStr(d, 'couponCode', 64) &&
+        optNum(d, 'total', 0, 1000000000) &&
+        (!( 'status' in d) || d.status in ['pending', 'accepted', 'preparing', 'ready_for_pickup', 'picked_up', 'delivered', 'cancelled']) &&
+        optStr(d, 'createdAt', 60) &&
+        optStr(d, 'customerName', 120) &&
+        optStr(d, 'customerPhone', 40) &&
+        optStr(d, 'addressLandmark', 300) &&
+        optStr(d, 'addressDetails', 600) &&
+        optStr(d, 'notes', 1500) &&
+        (!( 'paymentMethod' in d) || d.paymentMethod == null || d.paymentMethod in ['cash', 'electronic']) &&
+        optStr(d, 'customOrderText', 4000) &&
+        optStr(d, 'customOrderImage', 800000) &&
+        optNum(d, 'estimatedBudget', 0, 1000000000) &&
+        optBool(d, 'isCustomStoreOrder') &&
+        optStr(d, 'prescriptionImage', 800000) &&
+        optStr(d, 'prescriptionNotes', 2000) &&
+        optBool(d, 'isServiceOrder') &&
+        optStr(d, 'serviceType', 120) &&
+        optStr(d, 'driverId', 128) &&
+        optStr(d, 'driverName', 120) &&
+        optStr(d, 'driverPhone', 40) &&
+        optStr(d, 'driverVehicle', 150) &&
+        optStr(d, 'assignedAt', 60) &&
+        optBool(d, 'stockDeducted') &&
+        optStr(d, 'deliveryOtp', 16) &&
+        optStr(d, 'deliveredAt', 60) &&
+        optStr(d, 'cancelledAt', 60) &&
+        optStr(d, 'cancellationReason', 500) &&
+        optStr(d, 'readyForPickupAt', 60) &&
+        optStr(d, 'pickedUpAt', 60) &&
+        optStr(d, 'statusUpdatedAt', 60) &&
+        optStr(d, 'updatedAt', 60) &&
+        optStr(d, 'syncedAt', 60) &&
+        optBool(d, 'forwardedToStore') &&
+        optStr(d, 'forwardedToStoreAt', 60) &&
+        optBool(d, 'storeAccepted') &&
+        optStr(d, 'storeAcceptedAt', 60);
+    }
+
+    function isValidStore(d) {
+      return d is map &&
+        d.keys().size() <= 35 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'name', 200) &&
+        optStr(d, 'category', 100) &&
+        optStr(d, 'image', 800000) &&
+        optNum(d, 'rating', 0, 5) &&
+        optNum(d, 'ratingCount', 0, 10000000) &&
+        optStr(d, 'deliveryTime', 80) &&
+        optNum(d, 'deliveryFee', 0, 100000000) &&
+        optStr(d, 'locationNode', 128) &&
+        optStr(d, 'featuredProduct', 300) &&
+        optStr(d, 'contactPhone', 40) &&
+        optStr(d, 'ownerName', 120) &&
+        optStr(d, 'ownerPhone', 40) &&
+        optStr(d, 'ownerUsername', 80) &&
+        optStr(d, 'ownerPassword', 200) &&
+        optStr(d, 'ownerPin', 40) &&
+        optBool(d, 'isApproved') &&
+        (!( 'status' in d) || d.status == null || d.status in ['open', 'closed']) &&
+        optStr(d, 'description', 2000) &&
+        optStr(d, 'workingHours', 200) &&
+        optNum(d, 'priority', 0, 10000) &&
+        optNum(d, 'maxRegularProducts', 0, 100000) &&
+        optNum(d, 'maxOfferProducts', 0, 100000) &&
+        optBool(d, 'isService') &&
+        optStr(d, 'neighborhood', 150) &&
+        optStr(d, 'tickerAnnouncement', 600) &&
+        optNum(d, 'discountPercent', 0, 100) &&
+        optBool(d, 'isHidden') &&
+        optStr(d, 'updatedAt', 60) &&
+        optStr(d, 'createdAt', 60);
+    }
+
+    function isValidProduct(d) {
+      return d is map &&
+        d.keys().size() <= 35 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'name', 200) &&
+        optNum(d, 'price', 0, 1000000000) &&
+        optStr(d, 'unit', 60) &&
+        optNum(d, 'stock', 0, 1000000) &&
+        optNum(d, 'soldCount', 0, 10000000) &&
+        optStr(d, 'description', 2000) &&
+        optStr(d, 'image', 800000) &&
+        optStr(d, 'category', 100) &&
+        optStr(d, 'storeId', 128) &&
+        optStr(d, 'storeName', 200) &&
+        optBool(d, 'isOffer') &&
+        optNum(d, 'originalPrice', 0, 1000000000) &&
+        optStr(d, 'offerLabel', 120) &&
+        optList(d, 'sizes', 30) &&
+        optList(d, 'additions', 30) &&
+        optBool(d, 'isHidden') &&
+        optBool(d, 'isAvailable') &&
+        optBool(d, 'inStock') &&
+        optBool(d, 'isApproved') &&
+        (!( 'approvalStatus' in d) || d.approvalStatus == null || d.approvalStatus in ['pending', 'approved', 'rejected']) &&
+        optStr(d, 'rejectionReason', 500) &&
+        optStr(d, 'createdAt', 60) &&
+        optStr(d, 'createdBy', 120) &&
+        optStr(d, 'updatedAt', 60);
+    }
+
+    function isValidDriver(d) {
+      return d is map &&
+        d.keys().size() <= 25 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'name', 120) &&
+        optStr(d, 'phone', 40) &&
+        optStr(d, 'username', 80) &&
+        optStr(d, 'password', 200) &&
+        optStr(d, 'pin', 40) &&
+        (!( 'status' in d) || d.status == null || d.status in ['available', 'busy', 'offline']) &&
+        optNum(d, 'totalDeliveries', 0, 10000000) &&
+        optNum(d, 'earnings', 0, 10000000000) &&
+        optNum(d, 'rating', 0, 5) &&
+        optStr(d, 'vehicle', 150) &&
+        optStr(d, 'avatar', 800000) &&
+        optStr(d, 'notes', 1000) &&
+        optStr(d, 'createdAt', 60) &&
+        optStr(d, 'updatedAt', 60) &&
+        optBool(d, 'isHidden');
+    }
+
+    function isValidCustomer(d) {
+      return d is map &&
+        d.keys().size() <= 25 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'name', 120) &&
+        optStr(d, 'phone', 40) &&
+        optStr(d, 'username', 80) &&
+        optStr(d, 'password', 200) &&
+        optStr(d, 'pin', 40) &&
+        optStr(d, 'addressLandmark', 300) &&
+        optStr(d, 'addressDetails', 600) &&
+        optStr(d, 'notes', 1000) &&
+        optStr(d, 'avatar', 800000) &&
+        optStr(d, 'registeredBy', 120) &&
+        optStr(d, 'registeredAt', 60) &&
+        optStr(d, 'lastLogin', 60) &&
+        optStr(d, 'updatedAt', 60) &&
+        optNum(d, 'totalOrdersCount', 0, 1000000) &&
+        optNum(d, 'totalSpent', 0, 100000000000);
+    }
+
+    function isValidStaff(d) {
+      return d is map &&
+        d.keys().size() <= 20 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'name', 120) &&
+        (!( 'role' in d) || d.role == null || d.role in ['manager', 'orders_clerk', 'accountant', 'support', 'products_specialist', 'custom']) &&
+        optStr(d, 'pin', 40) &&
+        optStr(d, 'phone', 40) &&
+        optStr(d, 'username', 80) &&
+        optStr(d, 'password', 200) &&
+        optList(d, 'permissions', 30) &&
+        optBool(d, 'isActive') &&
+        optStr(d, 'avatar', 800000) &&
+        optStr(d, 'createdAt', 60) &&
+        optStr(d, 'updatedAt', 60) &&
+        optStr(d, 'notes', 1000);
+    }
+
+    function isValidRegistration(d) {
+      return d is map &&
+        d.keys().size() <= 35 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'type', 60) &&
+        optStr(d, 'name', 200) &&
+        optStr(d, 'storeName', 200) &&
+        optStr(d, 'ownerName', 120) &&
+        optStr(d, 'phone', 40) &&
+        optStr(d, 'ownerPhone', 40) &&
+        optStr(d, 'category', 100) &&
+        optStr(d, 'status', 40) &&
+        optStr(d, 'description', 2000) &&
+        optStr(d, 'notes', 1500) &&
+        optStr(d, 'image', 800000) &&
+        optStr(d, 'createdAt', 60) &&
+        optStr(d, 'updatedAt', 60);
+    }
+
+    function isValidReview(d) {
+      return d is map &&
+        d.keys().size() <= 20 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'storeId', 128) &&
+        optStr(d, 'storeName', 200) &&
+        optStr(d, 'orderId', 128) &&
+        optStr(d, 'customerName', 120) &&
+        optStr(d, 'customerPhone', 40) &&
+        optNum(d, 'rating', 1, 5) &&
+        optStr(d, 'comment', 1500) &&
+        optList(d, 'tags', 15) &&
+        optStr(d, 'createdAt', 60) &&
+        optStr(d, 'reply', 1500) &&
+        optStr(d, 'replyAt', 60);
+    }
+
+    function isValidBroadcast(d) {
+      return d is map &&
+        d.keys().size() <= 20 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'title', 200) &&
+        optStr(d, 'message', 3000) &&
+        (!( 'type' in d) || d.type == null || d.type in ['discount', 'update', 'alert', 'timing', 'system']) &&
+        (!( 'priority' in d) || d.priority == null || d.priority in ['normal', 'important', 'urgent']) &&
+        (!( 'targetType' in d) || d.targetType == null || d.targetType in ['all', 'category', 'specific']) &&
+        optList(d, 'targetIds', 200) &&
+        optStr(d, 'senderName', 120) &&
+        optStr(d, 'createdAt', 60) &&
+        optStr(d, 'expiresAt', 60) &&
+        optList(d, 'readBy', 500) &&
+        optStr(d, 'actionDiscountCode', 64) &&
+        optStr(d, 'actionUrl', 500);
+    }
+
+    function isValidCraftsman(d) {
+      return d is map &&
+        d.keys().size() <= 20 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'name', 120) &&
+        optStr(d, 'craft', 120) &&
+        optStr(d, 'phone', 40) &&
+        optStr(d, 'neighborhood', 150) &&
+        optStr(d, 'description', 1500) &&
+        optStr(d, 'avatar', 800000) &&
+        (!( 'availability' in d) || d.availability == null || d.availability in ['available', 'busy', 'offline']) &&
+        optNum(d, 'rating', 0, 5);
+    }
+
+    function isValidDriverService(d) {
+      return d is map &&
+        d.keys().size() <= 20 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'name', 150) &&
+        optStr(d, 'vehicle', 150) &&
+        optStr(d, 'phone', 40) &&
+        optStr(d, 'whatsapp', 40) &&
+        optStr(d, 'serviceArea', 300) &&
+        optStr(d, 'workingHours', 200) &&
+        optStr(d, 'notes', 1500) &&
+        (!( 'availability' in d) || d.availability == null || d.availability in ['available', 'busy', 'offline']) &&
+        optNum(d, 'rating', 0, 5) &&
+        optStr(d, 'avatar', 800000) &&
+        optStr(d, 'createdAt', 60);
+    }
+
+    function isValidCoupon(d) {
+      return d is map &&
+        d.keys().size() <= 15 &&
+        optStr(d, 'code', 64) &&
+        optNum(d, 'discountPercent', 0, 100) &&
+        optNum(d, 'maxDiscount', 0, 100000000) &&
+        optNum(d, 'minOrder', 0, 100000000) &&
+        optBool(d, 'isActive');
+    }
+
+    function isValidCategory(d) {
+      return d is map &&
+        d.keys().size() <= 12 &&
+        optStr(d, 'id', 128) &&
+        optStr(d, 'label', 120) &&
+        optStr(d, 'icon', 60) &&
+        optBool(d, 'isHidden') &&
+        optStr(d, 'updatedAt', 60);
+    }
+
+    function isValidSettingsCategories(d) {
+      return d is map &&
+        d.keys().size() <= 10 &&
+        optList(d, 'list', 100) &&
+        optList(d, 'deletedCategoryIds', 200) &&
+        optStr(d, 'updatedAt', 60);
+    }
+
+    function isValidSystemStatus(d) {
+      return d is map &&
+        d.keys().size() <= 15 &&
+        optBool(d, 'emergencyRush') &&
+        optBool(d, 'isCleanSlate') &&
+        optStr(d, 'cleanSlateTarget', 40) &&
+        optNum(d, 'cleanSlateTimestamp', 0, 9999999999999) &&
+        (!( 'appSettings' in d) || d.appSettings is map) &&
+        (!( 'adminCommand' in d) || d.adminCommand is map) &&
+        (!( 'orderSyncSignal' in d) || d.orderSyncSignal is map) &&
+        optStr(d, 'updatedAt', 60);
+    }
+
+    // =========================================================================
+    // Active Collections (14 total)
+    // =========================================================================
+
+    match /orders/{orderId} {
+      allow list: if true;
+      allow get: if isValidId(orderId);
+      allow create, update: if isValidId(orderId) && isValidOrder(request.resource.data);
+      allow delete: if isValidId(orderId);
+    }
+
+    match /stores/{storeId} {
+      allow list: if true;
+      allow get: if isValidId(storeId);
+      allow create, update: if isValidId(storeId) && isValidStore(request.resource.data);
+      allow delete: if isValidId(storeId);
+    }
+
+    match /products/{productId} {
+      allow list: if true;
+      allow get: if isValidId(productId);
+      allow create, update: if isValidId(productId) && isValidProduct(request.resource.data);
+      allow delete: if isValidId(productId);
+    }
+
+    match /drivers/{driverId} {
+      allow list: if true;
+      allow get: if isValidId(driverId);
+      allow create, update: if isValidId(driverId) && isValidDriver(request.resource.data);
+      allow delete: if isValidId(driverId);
+    }
+
+    match /customers/{customerId} {
+      allow list: if true;
+      allow get: if isValidId(customerId);
+      allow create, update: if isValidId(customerId) && isValidCustomer(request.resource.data);
+      allow delete: if isValidId(customerId);
+    }
+
+    match /staff/{staffId} {
+      allow list: if true;
+      allow get: if isValidId(staffId);
+      allow create, update: if isValidId(staffId) && isValidStaff(request.resource.data);
+      allow delete: if isValidId(staffId);
+    }
+
+    match /registrations/{regId} {
+      allow list: if true;
+      allow get: if isValidId(regId);
+      allow create, update: if isValidId(regId) && isValidRegistration(request.resource.data);
+      allow delete: if isValidId(regId);
+    }
+
+    match /reviews/{reviewId} {
+      allow list: if true;
+      allow get: if isValidId(reviewId);
+      allow create, update: if isValidId(reviewId) && isValidReview(request.resource.data);
+      allow delete: if isValidId(reviewId);
+    }
+
+    match /broadcasts/{broadcastId} {
+      allow list: if true;
+      allow get: if isValidId(broadcastId);
+      allow create, update: if isValidId(broadcastId) && isValidBroadcast(request.resource.data);
+      allow delete: if isValidId(broadcastId);
+    }
+
+    match /craftsmen/{craftsmanId} {
+      allow list: if true;
+      allow get: if isValidId(craftsmanId);
+      allow create, update: if isValidId(craftsmanId) && isValidCraftsman(request.resource.data);
+      allow delete: if isValidId(craftsmanId);
+    }
+
+    match /driver_services/{serviceId} {
+      allow list: if true;
+      allow get: if isValidId(serviceId);
+      allow create, update: if isValidId(serviceId) && isValidDriverService(request.resource.data);
+      allow delete: if isValidId(serviceId);
+    }
+
+    match /coupons/{couponCode} {
+      allow list: if true;
+      allow get: if isValidCouponId(couponCode);
+      allow create, update: if isValidCouponId(couponCode) && isValidCoupon(request.resource.data);
+      allow delete: if isValidCouponId(couponCode);
+    }
+
+    match /categories/{categoryId} {
+      allow list: if true;
+      allow get: if isValidId(categoryId);
+      allow create, update: if isValidId(categoryId) && isValidCategory(request.resource.data);
+      allow delete: if isValidId(categoryId);
+    }
+
+    // Settings: strictly restricted to the 3 real documents; no list or delete
+    match /settings/connection {
+      allow get: if true;
+      allow list, create, update, delete: if false;
+    }
+
+    match /settings/categories {
+      allow get: if true;
+      allow list, delete: if false;
+      allow create, update: if isValidSettingsCategories(request.resource.data);
+    }
+
+    match /settings/systemStatus {
+      allow get: if true;
+      allow list, delete: if false;
+      allow create, update: if isValidSystemStatus(request.resource.data);
     }
   }
 }

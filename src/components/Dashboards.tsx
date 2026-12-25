@@ -48,7 +48,20 @@ import { BottomNavigation } from "./BottomNavigation";
 import { AccountSettingsModal } from "./AccountSettingsModal";
 import { saveCraftsmanToFirestore, deleteCraftsmanFromFirestore, saveDriverServiceToFirestore, deleteDriverServiceFromFirestore } from "../services/firebaseService";
 import { saveCraftsmanOnServer, deleteCraftsmanOnServer, saveDriverServiceOnServer, deleteDriverServiceOnServer } from "../utils/apiSync";
-import { saveStaffToFirestore, deleteStaffFromFirestore, subscribeToStaff, saveAppSettingsToFirestore } from "../services/firebaseService";
+import {
+  saveStaffToFirestore,
+  deleteStaffFromFirestore,
+  subscribeToStaff,
+  saveAppSettingsToFirestore,
+  fetchCustomersFromFirestore,
+  saveCustomerToFirestore,
+  deleteCustomerFromFirestore
+} from "../services/firebaseService";
+import {
+  buildCanonicalCustomerId,
+  deduplicateCustomers,
+  normalizeCustomerPhone
+} from "../utils/customerDedup";
 
 interface DashboardProps {
   userRole: "admin" | "store_owner" | "driver";
@@ -546,32 +559,117 @@ export const Dashboard: React.FC<DashboardProps> = ({
     saveAppSettingsToFirestore(settings);
   };
 
-  // Registered Customers State (Manual registration by admin + customers)
+  // Registered Customers State (Manual registration by admin + customers, strictly deduplicated by phone)
   const [registeredCustomers, setRegisteredCustomers] = useState<RegisteredCustomer[]>(() => {
     try {
       const saved = localStorage.getItem("tw_registered_customers");
-      return saved ? JSON.parse(saved) : initialCustomers;
+      const rawList = saved ? JSON.parse(saved) : initialCustomers;
+      const { unique, hadDuplicates } = deduplicateCustomers(Array.isArray(rawList) ? rawList : initialCustomers);
+      if (hadDuplicates) {
+        try {
+          localStorage.setItem("tw_registered_customers", JSON.stringify(unique));
+        } catch {}
+      }
+      return unique;
     } catch {
-      return initialCustomers;
+      return deduplicateCustomers(initialCustomers).unique;
     }
   });
 
+  // Sync customers from Firestore on dashboard mount and heal any duplicate entries
+  useEffect(() => {
+    let active = true;
+    fetchCustomersFromFirestore()
+      .then((cloudCustomers) => {
+        if (!active || cloudCustomers.length === 0) return;
+        let deletedPhones: string[] = [];
+        try {
+          deletedPhones = JSON.parse(localStorage.getItem("tw_deleted_customer_phones") || "[]");
+        } catch {}
+        const deletedNorms = new Set(deletedPhones.map((p) => normalizeCustomerPhone(p)).filter(Boolean));
+        setRegisteredCustomers((prev) => {
+          const combined = [...prev, ...cloudCustomers].filter((c) => {
+            const norm = normalizeCustomerPhone(c.phone);
+            return !norm || !deletedNorms.has(norm);
+          });
+          const { unique } = deduplicateCustomers(combined);
+          try {
+            localStorage.setItem("tw_registered_customers", JSON.stringify(unique));
+          } catch {}
+          return unique;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleAddCustomer = (customer: RegisteredCustomer) => {
-    const next = [customer, ...registeredCustomers];
-    setRegisteredCustomers(next);
-    localStorage.setItem("tw_registered_customers", JSON.stringify(next));
+    const normPhone = normalizeCustomerPhone(customer.phone);
+    const normalizedCustomer: RegisteredCustomer = {
+      ...customer,
+      phone: normPhone || customer.phone,
+      id: customer.id || buildCanonicalCustomerId(normPhone)
+    };
+    setRegisteredCustomers((prev) => {
+      const next = deduplicateCustomers([normalizedCustomer, ...prev]).unique;
+      try {
+        localStorage.setItem("tw_registered_customers", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    saveCustomerToFirestore(normalizedCustomer).catch(() => {});
   };
 
   const handleUpdateCustomer = (customer: RegisteredCustomer) => {
-    const next = registeredCustomers.map(c => c.id === customer.id ? customer : c);
-    setRegisteredCustomers(next);
-    localStorage.setItem("tw_registered_customers", JSON.stringify(next));
+    const normPhone = normalizeCustomerPhone(customer.phone);
+    const normalizedCustomer: RegisteredCustomer = {
+      ...customer,
+      phone: normPhone || customer.phone
+    };
+    setRegisteredCustomers((prev) => {
+      const replaced = prev.map((c) => {
+        const cNorm = normalizeCustomerPhone(c.phone);
+        if (c.id === normalizedCustomer.id || (normPhone && cNorm === normPhone)) {
+          return { ...c, ...normalizedCustomer };
+        }
+        return c;
+      });
+      const next = deduplicateCustomers(replaced).unique;
+      try {
+        localStorage.setItem("tw_registered_customers", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    saveCustomerToFirestore(normalizedCustomer).catch(() => {});
   };
 
   const handleDeleteCustomer = (customerId: string) => {
-    const next = registeredCustomers.filter(c => c.id !== customerId);
-    setRegisteredCustomers(next);
-    localStorage.setItem("tw_registered_customers", JSON.stringify(next));
+    const targetCust = registeredCustomers.find((c) => c.id === customerId);
+    const targetPhone = normalizeCustomerPhone(targetCust?.phone || customerId);
+    setRegisteredCustomers((prev) => {
+      const next = prev.filter((c) => {
+        if (c.id === customerId) return false;
+        if (targetPhone && normalizeCustomerPhone(c.phone) === targetPhone) return false;
+        return true;
+      });
+      try {
+        localStorage.setItem("tw_registered_customers", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    if (targetPhone) {
+      try {
+        const rawDel = localStorage.getItem("tw_deleted_customer_phones") || "[]";
+        const delList: string[] = JSON.parse(rawDel);
+        if (!delList.includes(targetPhone)) {
+          delList.push(targetPhone);
+          localStorage.setItem("tw_deleted_customer_phones", JSON.stringify(delList));
+        }
+      } catch {}
+    }
+    deleteCustomerFromFirestore(targetPhone || customerId).catch(() => {});
   };
 
   // Audit Logs State
