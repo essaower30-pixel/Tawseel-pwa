@@ -444,12 +444,20 @@ export default function App() {
     return initialMapNodes;
   });
 
-  // User & Role State
+  // User & Role State (default new installs/visitors to guest so login screen opens first)
   const [userRole, setUserRole] = useState<"guest" | "customer" | "store_owner" | "admin" | "driver">(() => {
     try {
-      return (localStorage.getItem("tw_user_role") as any) || "customer";
+      return (localStorage.getItem("tw_user_role") as any) || "guest";
     } catch {
-      return "customer";
+      return "guest";
+    }
+  });
+
+  const [isGuestBrowsing, setIsGuestBrowsing] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem("tw_guest_browsing") === "true";
+    } catch {
+      return false;
     }
   });
 
@@ -742,9 +750,9 @@ export default function App() {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
     try {
       const raw = localStorage.getItem("tw_customer_user") || localStorage.getItem("tw_user_profile");
-      return raw ? JSON.parse(raw) : { name: "زائر متسوق", phone: "09xxxxxxxx", pin: "1234" };
+      return raw ? JSON.parse(raw) : null;
     } catch {
-      return { name: "زائر متسوق", phone: "09xxxxxxxx", pin: "1234" };
+      return null;
     }
   });
 
@@ -4566,6 +4574,10 @@ export default function App() {
       localStorage.setItem("tw_last_active_role", "customer");
     }
 
+    try {
+      sessionStorage.removeItem("tw_guest_browsing");
+    } catch {}
+    setIsGuestBrowsing(false);
     setUserProfile(profile);
     setUserRole(role);
     setShowAuthModal(false);
@@ -4622,6 +4634,10 @@ export default function App() {
     localStorage.removeItem("tw_viewing_admin");
     localStorage.removeItem("tw_viewing_driver");
     sessionStorage.removeItem("tw_store_browsing_customer");
+    try {
+      sessionStorage.removeItem("tw_guest_browsing");
+    } catch {}
+    setIsGuestBrowsing(false);
     setIsStoreOwnerBrowsingAsCustomer(false);
     setUserProfile(null);
     setUserRole("guest");
@@ -4640,6 +4656,31 @@ export default function App() {
       message: "تم حفظ بياناتك بنجاح والرجوع إلى شاشة الدخول الرئيسية.",
       type: "info"
     });
+  };
+
+  const handleEnterGuestMode = () => {
+    try {
+      sessionStorage.setItem("tw_guest_browsing", "true");
+    } catch {}
+    setIsGuestBrowsing(true);
+    setAuthModalPreset(null);
+    setShowAuthModal(false);
+  };
+
+  const handleReturnToLogin = () => {
+    try {
+      sessionStorage.removeItem("tw_guest_browsing");
+    } catch {}
+    setIsGuestBrowsing(false);
+    setSelectedStore(null);
+    setIsViewingCart(false);
+    setActiveOrder(null);
+    setIsAdminMode(false);
+    setIsDriverMode(false);
+    setShowCustomerArchiveModal(false);
+    setShowAccountModal(false);
+    setAuthModalPreset(null);
+    setShowAuthModal(true);
   };
 
   const handleDeleteAccount = async () => {
@@ -4725,6 +4766,10 @@ export default function App() {
         ])
       ]);
 
+      try {
+        sessionStorage.removeItem("tw_guest_browsing");
+      } catch {}
+      setIsGuestBrowsing(false);
       setUserProfile(null);
       setUserRole("guest");
       setShowAccountModal(false);
@@ -4832,6 +4877,10 @@ export default function App() {
 
       setCurrentStoreId(null);
       setIsStoreOwnerBrowsingAsCustomer(false);
+      try {
+        sessionStorage.removeItem("tw_guest_browsing");
+      } catch {}
+      setIsGuestBrowsing(false);
       setUserProfile(null);
       setUserRole("guest");
       setShowAccountModal(false);
@@ -4941,6 +4990,10 @@ export default function App() {
       localStorage.removeItem("tw_last_active_role");
 
       setIsDriverMode(false);
+      try {
+        sessionStorage.removeItem("tw_guest_browsing");
+      } catch {}
+      setIsGuestBrowsing(false);
       setUserProfile(null);
       setUserRole("guest");
       setShowAccountModal(false);
@@ -5131,28 +5184,67 @@ export default function App() {
   }, [stores, offerProducts]);
   const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
-  // If user is guest and no profile exists
-  if (userRole === "guest" && !userProfile) {
+  // First-time install / logged-out visitor: show full-screen Login Page with top "تصفح كزائر" button
+  if (userRole === "guest" && !userProfile && !isGuestBrowsing) {
     return (
       <>
         <OfflineBanner />
         <AuthModal
-          onRegister={handleAuthSuccess}
+          onRegister={(profile, role) => {
+            setAuthModalPreset(null);
+            handleAuthSuccess(profile, role);
+          }}
           stores={stores}
           onAddStore={handleAddNewStore}
           categories={categories}
+          initialAuthMode={authModalPreset?.mode}
+          initialRegisterType={authModalPreset?.registerType}
+          initialStoreCategory={authModalPreset?.storeCategory}
           activeOrder={activeOrder}
           onTrackOrder={() => {
             if (activeOrder) {
-              setUserRole("customer");
+              handleEnterGuestMode();
             }
           }}
-          onClose={() => {
-            const guestProfile: UserProfile = { name: "زائر متسوق", phone: "09xxxxxxxx", pin: "1234" };
-            setUserProfile(guestProfile);
-            setUserRole("customer");
-          }}
+          onClose={handleEnterGuestMode}
           driversList={driversList}
+          onOpenManagerSecretModal={() => setShowManagerSecretModal(true)}
+        />
+        <ManagerSecretAuthModal
+          isOpen={showManagerSecretModal}
+          onClose={() => setShowManagerSecretModal(false)}
+          onSuccess={(managerData) => {
+            try {
+              sessionStorage.removeItem("tw_guest_browsing");
+            } catch {}
+            setIsGuestBrowsing(false);
+            setShowManagerSecretModal(false);
+            setUserProfile({
+              name: managerData.name,
+              phone: managerData.phone,
+              pin: managerData.pin,
+              role: "manager",
+              staffId: managerData.staffId,
+              permissions: managerData.permissions,
+            });
+            setUserRole("admin");
+            setIsAdminMode(true);
+            setIsDriverMode(false);
+            setCurrentStoreId(null);
+            localStorage.setItem("tw_user_role", "admin");
+            localStorage.setItem("tw_user_name", managerData.name);
+            localStorage.setItem("tw_user_phone", managerData.phone);
+            localStorage.setItem("tw_active_staff_id", managerData.staffId);
+            localStorage.setItem("tw_staff_role", "manager");
+            localStorage.setItem("tw_viewing_admin", "true");
+            localStorage.setItem("tw_viewing_driver", "false");
+
+            addToastNotification({
+              title: "مرحباً بالمدير العام 🛡️",
+              message: `تم تسجيل الدخول بنجاح بحساب (${managerData.name}) - كامل صلاحيات الإدارة متاحة.`,
+              type: "success",
+            });
+          }}
         />
       </>
     );
@@ -5453,9 +5545,9 @@ export default function App() {
             {!userProfile || userRole === "guest" ? (
               <button
                 type="button"
-                onClick={() => setShowAuthModal(true)}
+                onClick={handleReturnToLogin}
                 className="py-1.5 px-2.5 sm:py-2 sm:px-4 rounded-xl border border-orange-400/80 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs font-black shadow-md shadow-orange-500/20 active:scale-95 whitespace-nowrap shrink-0"
-                title="تسجيل الدخول / تبديل الحساب"
+                title="العودة إلى صفحة تسجيل الدخول الرئيسية"
               >
                 <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
                 <span>تسجيل الدخول</span>
@@ -5907,7 +5999,7 @@ export default function App() {
                   onAddReview={handleAddReview}
                   isEmergencyRush={emergencyRush}
                   userOrders={allOrders.filter((o) => {
-                    if (!userProfile) return true;
+                    if (!userProfile) return false;
                     return o.customerPhone === userProfile.phone || o.customerName === userProfile.name;
                   })}
                   initialOnlyOffers={storeInitialOnlyOffers}
@@ -6376,14 +6468,32 @@ export default function App() {
                               )}
                             </div>
 
-                            <div className="flex items-center justify-between mt-2.5">
-                              <div className="flex items-baseline gap-1.5 flex-wrap">
-                                <span className={`font-black text-base ${offerPricing.hasDiscount ? "text-red-600" : "text-black"}`}>
-                                  {offerPricing.finalPrice.toLocaleString()} <span className="text-[10px] font-black">ل.س</span>
-                                </span>
+                            <div className="flex items-center justify-between mt-2.5 gap-2">
+                              <div className="min-w-0">
                                 {offerPricing.hasDiscount && offerPricing.originalPrice && (
-                                  <span className="text-slate-400 line-through text-xs font-bold">
-                                    {offerPricing.originalPrice.toLocaleString()} ل.س
+                                  <div className="flex items-center gap-1 flex-wrap mb-0.5">
+                                    <span className="text-[10px] text-slate-500 font-black">قبل:</span>
+                                    <span className="text-slate-400 line-through text-xs font-bold">
+                                      {offerPricing.originalPrice.toLocaleString()} ل.س
+                                    </span>
+                                    {offerPricing.discountPercent > 0 && (
+                                      <span className="text-[9px] font-black text-red-700 bg-red-50 border border-red-200 px-1.5 py-0.2 rounded">
+                                        -{offerPricing.discountPercent}%
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                <div className="flex items-baseline gap-1 flex-wrap">
+                                  {offerPricing.hasDiscount && offerPricing.originalPrice && (
+                                    <span className="text-[10px] font-black text-red-600">بعد:</span>
+                                  )}
+                                  <span className={`font-black text-base ${offerPricing.hasDiscount ? "text-red-600" : "text-black"}`}>
+                                    {offerPricing.finalPrice.toLocaleString()} <span className="text-[10px] font-black">ل.س</span>
+                                  </span>
+                                </div>
+                                {offer.unit && (
+                                  <span className="inline-flex items-center text-[10px] font-black text-slate-700 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-full mt-1">
+                                    لكل {offer.unit}
                                   </span>
                                 )}
                               </div>
@@ -7702,6 +7812,10 @@ export default function App() {
         onClose={() => setShowManagerSecretModal(false)}
         onSuccess={(managerData) => {
           setShowManagerSecretModal(false);
+          try {
+            sessionStorage.removeItem("tw_guest_browsing");
+          } catch {}
+          setIsGuestBrowsing(false);
           setUserProfile({
             name: managerData.name,
             phone: managerData.phone,
@@ -7961,7 +8075,7 @@ export default function App() {
           }}
           onOpenOrdersArchive={() => {
             if (userRole === "guest" || !userProfile) {
-              setShowAuthModal(true);
+              handleReturnToLogin();
             } else {
               setShowCustomerArchiveModal(true);
             }
@@ -7981,7 +8095,7 @@ export default function App() {
             } else if (tab === "orders" || tab === "archive") {
               clearAllSystemNotifications().catch(() => {});
               if (userRole === "guest" || !userProfile) {
-                setShowAuthModal(true);
+                handleReturnToLogin();
               } else {
                 setShowCustomerArchiveModal(true);
               }
@@ -7994,7 +8108,7 @@ export default function App() {
           }}
           onOpenAccount={() => {
             if (userRole === "guest" || !userProfile) {
-              setShowAuthModal(true);
+              handleReturnToLogin();
             } else {
               setShowAccountModal(true);
             }

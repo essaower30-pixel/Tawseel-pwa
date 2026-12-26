@@ -1317,15 +1317,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <span className="hidden xs:inline text-[11px]">تحديث 🔄</span>
           </button>
 
-          {/* Close & Browse as Guest Button */}
+          {/* Prominent Browse as Guest Button at Top */}
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="py-1.5 px-3 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-black transition-all flex items-center gap-1 cursor-pointer border border-white/15"
-              title="إغلاق والتصفح كزائر"
+              className="py-2 px-3.5 bg-white hover:bg-orange-50 text-slate-900 hover:text-orange-700 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer shadow-md border border-white/80 active:scale-95 whitespace-nowrap"
+              title="الدخول والتصفح كزائر"
             >
-              <X className="w-3.5 h-3.5" />
+              <Eye className="w-3.5 h-3.5 text-orange-600 shrink-0" />
               <span>تصفح كزائر</span>
             </button>
           )}

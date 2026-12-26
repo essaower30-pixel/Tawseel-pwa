@@ -20,6 +20,8 @@ import {
   getEffectiveSizePricing,
   getStoreDiscountPercent
 } from "../utils/pricing";
+import { getStoreProfile } from "../utils/storeProfiles";
+import { StoreProfileIcon } from "./StoreProfileIcon";
 
 interface StoreDetailsProps {
   store: Store;
@@ -408,40 +410,18 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
     store.name.includes("فني") ||
     (store.isService && !isPharmacy && !isDoctor && !isDriver);
   const isDriverOrCraft = isDriver || isCraftsman;
-
-  // Activity type info helper (for unified banner across stores and all similar activities)
-  const activityInfo = useMemo(() => {
-    if (isDoctor) {
-      return { label: "عيادات وأطباء واستشارات صحية", icon: Stethoscope, badgeColor: "text-cyan-400 bg-cyan-500/20 border-cyan-500/30" };
-    }
-    if (isPharmacy) {
-      return { label: "صيدليات ورعاية صحية وأدوية", icon: Pill, badgeColor: "text-emerald-400 bg-emerald-500/20 border-emerald-500/30" };
-    }
-    if (isDriver) {
-      return { label: "سائقين وتكاسي وخدمات توصيل", icon: Car, badgeColor: "text-amber-400 bg-amber-500/20 border-amber-500/30" };
-    }
-    if (isCraftsman) {
-      return { label: "مهن وحرف وصيانة منزلية", icon: Wrench, badgeColor: "text-blue-400 bg-blue-500/20 border-blue-500/30" };
-    }
-    switch (store.category) {
-      case "restaurants":
-        return { label: "مطاعم ومأكولات سريعة", icon: Utensils, badgeColor: "text-orange-400 bg-orange-500/20 border-orange-500/30" };
-      case "supermarkets":
-        return { label: "سوبرماركت ومواد غذائية وبقالة", icon: ShoppingBag, badgeColor: "text-emerald-400 bg-emerald-500/20 border-emerald-500/30" };
-      case "clothes":
-        return { label: "ملابس وأزياء ومستلزمات", icon: Shirt, badgeColor: "text-purple-400 bg-purple-500/20 border-purple-500/30" };
-      case "butcher":
-        return { label: "لحوم وملاحم طازجة", icon: Beef, badgeColor: "text-rose-400 bg-rose-500/20 border-rose-500/30" };
-      case "vegetables":
-        return { label: "خضار وفواكه طازجة", icon: Leaf, badgeColor: "text-lime-400 bg-lime-500/20 border-lime-500/30" };
-      case "sweets":
-        return { label: "حلويات شرقية ومعجنات", icon: CakeSlice, badgeColor: "text-amber-400 bg-amber-500/20 border-amber-500/30" };
-      case "fuel":
-        return { label: "محروقات وغاز ومشتقات نفطية", icon: Fuel, badgeColor: "text-amber-400 bg-amber-500/20 border-amber-500/30" };
-      default:
-        return { label: "متجر محلي معتمد", icon: StoreIcon, badgeColor: "text-orange-400 bg-orange-500/20 border-orange-500/30" };
-    }
-  }, [isDoctor, isPharmacy, isDriver, isCraftsman, store.category]);
+  const storeProfile = useMemo(() => {
+    const inferredCategory = isDoctor
+      ? "doctors"
+      : isPharmacy
+      ? "pharmacies"
+      : isDriver
+      ? "drivers"
+      : isCraftsman
+      ? "crafts"
+      : store.category;
+    return getStoreProfile(inferredCategory, store.name, store.isService);
+  }, [isDoctor, isPharmacy, isDriver, isCraftsman, store.category, store.name, store.isService]);
 
   const contactPhone = store.contactPhone || store.ownerPhone || "0966778899";
   const [copiedPhone, setCopiedPhone] = useState(false);
@@ -495,9 +475,9 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
               </h2>
 
               <div className="flex flex-wrap items-center gap-2">
-                <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black border ${activityInfo.badgeColor}`}>
-                  <activityInfo.icon className="w-3.5 h-3.5" />
-                  <span>{activityInfo.label}</span>
+                <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black border ${storeProfile.badgeDarkClass}`}>
+                  <StoreProfileIcon profileId={storeProfile.id} className="w-3.5 h-3.5" />
+                  <span>{storeProfile.activityLabel}</span>
                 </span>
 
                 {store.status === "closed" ? (
@@ -523,6 +503,21 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
             </a>
           </div>
         </div>
+      </div>
+
+      {/* Activity-Tailored Info Strip */}
+      <div className={`border rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-right shadow-xs ${storeProfile.stripBgClass}`}>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${storeProfile.stripIconBgClass}`}>
+            <StoreProfileIcon profileId={storeProfile.id} className="w-4 h-4" />
+          </span>
+          <span className={`text-xs font-black leading-snug ${storeProfile.stripTitleClass}`}>
+            {storeProfile.stripText}
+          </span>
+        </div>
+        <span className={`text-[10px] font-black border px-2.5 py-1 rounded-full shrink-0 ${storeProfile.stripPillClass}`}>
+          {storeProfile.stripBadge}
+        </span>
       </div>
 
       {/* Store Closed Warning Banner */}
@@ -841,7 +836,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ابحث عن صنف أو منتج داخل هذا المتجر..."
+              placeholder={storeProfile.searchPlaceholder}
               className="w-full bg-slate-50 border border-slate-200 focus:border-orange-500 focus:bg-white rounded-2xl py-2.5 pr-10 pl-9 text-xs font-bold outline-none text-slate-800 transition-all text-right"
             />
             {searchQuery && (
@@ -1154,7 +1149,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
               <p className="text-slate-500 text-xs max-w-md mx-auto">
                 {isPriceFiltered || searchQuery || onlyOffers
                   ? "جرّب توسيع نطاق السعر أو إلغاء كلمة البحث، أو اطلب ما تريده مباشرة كطلب خاص وسنقوم بتأمينه لك."
-                  : `لا تقلق! يمكنك إرسال طلبك الخاص وسيقوم متجر (${store.name}) بتأمينه لك فوراً.`}
+                  : storeProfile.emptySubtitle}
               </p>
             </div>
 
@@ -1199,7 +1194,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                     ? "border-slate-200 bg-slate-50/70 opacity-90"
                     : pricing.hasDiscount
                     ? "border-red-200 ring-1 ring-red-100"
-                    : "border-slate-200/80"
+                    : storeProfile.cardBorderClass
                 }`}
               >
                 {/* Badges */}
@@ -1226,7 +1221,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                       onError={(e) => {
                         const target = e.currentTarget;
                         target.onerror = null;
-                        target.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&auto=format&fit=crop&q=80";
+                        target.src = storeProfile.defaultImage;
                       }}
                       className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ${
                         isOutOfStock ? "grayscale-[60%] opacity-80" : ""
@@ -1240,7 +1235,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                           ? "bg-amber-500 text-white animate-pulse" 
                           : "bg-slate-900/80 text-white backdrop-blur-xs"
                       }`}>
-                        {isOutOfStock ? "نفذت الكمية" : `المتوفر: ${product.stock} ${product.unit || "قطعة"}`}
+                        {isOutOfStock ? "نفذت الكمية" : `المتوفر: ${product.stock} ${product.unit || storeProfile.customer.unitInlineLabel}`}
                       </span>
                     )}
                   </div>
@@ -1266,6 +1261,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                   <div className="min-w-0">
                     {pricing.hasDiscount && pricing.originalPrice && (
                       <div className="flex items-center gap-1 flex-wrap mb-0.5">
+                        <span className="text-[9px] sm:text-[10px] text-slate-500 font-black">قبل:</span>
                         <span className="text-[10px] sm:text-xs text-slate-400 font-bold line-through">
                           {pricing.originalPrice.toLocaleString()} ل.س
                         </span>
@@ -1274,12 +1270,19 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                         </span>
                       </div>
                     )}
-                    <div className="flex items-baseline gap-1">
+                    <div className="flex items-baseline gap-1 flex-wrap">
+                      {pricing.hasDiscount && pricing.originalPrice && (
+                        <span className="text-[9px] sm:text-[10px] font-black text-red-600">بعد:</span>
+                      )}
                       <span className={`text-xs sm:text-sm md:text-base font-black ${pricing.hasDiscount ? "text-red-600" : "text-slate-950"}`}>
                         {pricing.finalPrice.toLocaleString()} <span className={`text-[9px] sm:text-[10px] font-black ${pricing.hasDiscount ? "text-red-600" : "text-slate-950"}`}>ل.س</span>
                       </span>
                     </div>
-                    {product.unit && <span className="text-[9px] sm:text-[10px] text-slate-900 font-black block mt-0.5">{product.unit}</span>}
+                    {product.unit && (
+                      <span className={`inline-flex items-center text-[9px] sm:text-[10px] border font-black px-2 py-0.5 rounded-full mt-1 ${storeProfile.unitPillClass}`}>
+                        {storeProfile.unitPrefix}{product.unit}
+                      </span>
+                    )}
                   </div>
 
                   {isStoreClosed ? (
@@ -1302,10 +1305,10 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                     <button
                       type="button"
                       onClick={() => handleOpenCustomization(product)}
-                      className="w-full xs:w-auto bg-orange-50 hover:bg-orange-100 text-orange-600 border border-orange-200 font-black text-[10px] sm:text-xs py-1.5 px-2.5 sm:px-3 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1 active:scale-95 shrink-0"
+                      className={`w-full xs:w-auto border font-black text-[10px] sm:text-xs py-1.5 px-2.5 sm:px-3 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1 active:scale-95 shrink-0 ${storeProfile.customer.optionTriggerClass}`}
                     >
                       <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                      <span>تخصيص</span>
+                      <span>{storeProfile.customizeButtonLabel}</span>
                     </button>
                   ) : count > 0 ? (
                     <div className="flex items-center gap-1 sm:gap-1.5 bg-slate-100 p-0.5 sm:p-1 rounded-xl shrink-0 self-end xs:self-auto">
@@ -1324,9 +1327,9 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                         className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center shadow-xs font-bold transition-all text-xs ${
                           product.stock !== undefined && count >= product.stock
                             ? "bg-slate-200 text-slate-400 cursor-not-allowed"
-                            : "bg-orange-500 hover:bg-orange-600 text-white"
+                            : storeProfile.customer.addButtonClass
                         }`}
-                        title={product.stock !== undefined && count >= product.stock ? "وصلت للحد الأقصى المتوفر بالمخزون" : "إضافة قطعة"}
+                        title={product.stock !== undefined && count >= product.stock ? "وصلت للحد الأقصى المتوفر بالمخزون" : "إضافة"}
                       >
                         <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                       </button>
@@ -1335,10 +1338,10 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                     <button
                       type="button"
                       onClick={() => onAddToCart(product)}
-                      className="w-full xs:w-auto bg-orange-500 hover:bg-orange-600 text-white font-black text-[11px] sm:text-xs py-1.5 px-2.5 sm:py-2 sm:px-3 rounded-xl transition-all shadow-xs cursor-pointer flex items-center justify-center gap-1 active:scale-95 shrink-0"
+                      className={`w-full xs:w-auto font-black text-[11px] sm:text-xs py-1.5 px-2.5 sm:py-2 sm:px-3 rounded-xl transition-all shadow-xs cursor-pointer flex items-center justify-center gap-1 active:scale-95 shrink-0 ${storeProfile.customer.addButtonClass}`}
                     >
                       <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                      <span>إضافة</span>
+                      <span>{storeProfile.addButtonLabel}</span>
                     </button>
                   )}
                 </div>
@@ -1937,10 +1940,12 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                 </button>
               </div>
 
-              {/* Sizes */}
+              {/* Sizes / Weights / Capacities / Service Types */}
               {selectedProduct.sizes && selectedProduct.sizes.length > 0 && (
                 <div className="space-y-2">
-                  <label className="text-xs font-black text-black block">اختر الحجم:</label>
+                  <label className="text-xs font-black text-black block">
+                    {storeProfile.customer.sizeModalLabel}
+                  </label>
                   <div className="grid grid-cols-3 gap-2">
                     {selectedProduct.sizes.map((sz) => {
                       const szPricing = getEffectiveSizePricing(sz.price, selectedProduct, store);
@@ -1951,7 +1956,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                           onClick={() => setSelectedSize(sz)}
                           className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
                             selectedSize?.name === sz.name
-                              ? "bg-orange-50 border-orange-500 text-orange-700 shadow-xs font-black"
+                              ? `${storeProfile.customer.optionActiveClass} font-black`
                               : "border-slate-200 text-black hover:bg-slate-50 font-bold"
                           }`}
                         >
@@ -1971,10 +1976,12 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                 </div>
               )}
 
-              {/* Additions */}
+              {/* Additions / Colors / Preparation / Packaging */}
               {selectedProduct.additions && selectedProduct.additions.length > 0 && (
                 <div className="space-y-2">
-                  <label className="text-xs font-black text-black block">إضافات اختيارية:</label>
+                  <label className="text-xs font-black text-black block">
+                    {storeProfile.customer.additionsModalLabel}
+                  </label>
                   <div className="space-y-1.5 max-h-48 overflow-y-auto">
                     {selectedProduct.additions.map((add) => {
                       const isChecked = selectedAdditions.some((a) => a.name === add.name);
@@ -1984,21 +1991,23 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                           onClick={() => toggleAddition(add)}
                           className={`p-2.5 rounded-xl border flex items-center justify-between text-xs font-bold cursor-pointer transition-all ${
                             isChecked
-                              ? "bg-orange-50 border-orange-300 text-orange-950 font-black"
+                              ? `${storeProfile.customer.additionActiveClass} font-black`
                               : "border-slate-200 text-black hover:bg-slate-50 font-bold"
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <div
                               className={`w-4 h-4 rounded-md flex items-center justify-center border ${
-                                isChecked ? "bg-orange-500 border-orange-500 text-white" : "border-slate-300 bg-white"
+                                isChecked ? storeProfile.customer.additionCheckClass : "border-slate-300 bg-white"
                               }`}
                             >
                               {isChecked && <Check className="w-3 h-3" />}
                             </div>
                             <span className="font-black text-black">{add.name}</span>
                           </div>
-                          <span className="text-black font-black">+{add.price} ل.س</span>
+                          <span className={`font-black ${add.price > 0 ? "text-black" : "text-emerald-700"}`}>
+                            {add.price > 0 ? `+${add.price.toLocaleString()} ل.س` : "مجاني"}
+                          </span>
                         </div>
                       );
                     })}

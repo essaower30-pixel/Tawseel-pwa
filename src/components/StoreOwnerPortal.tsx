@@ -41,7 +41,9 @@ import {
   KeyRound,
   Smartphone,
   HelpCircle,
-  Sun
+  Sun,
+  Beef,
+  ArrowLeftRight
 } from "lucide-react";
 import { Order, Product, Store, UserProfile, Category, StoreBroadcast, StoreSize, StoreAddition } from "../types";
 import { ContactActions } from "./ContactActions";
@@ -60,6 +62,8 @@ import {
   getStoreDiscountPercent,
   normalizeDiscountPercent
 } from "../utils/pricing";
+import { getStoreProfile } from "../utils/storeProfiles";
+import { StoreProfileIcon } from "./StoreProfileIcon";
 
 interface StoreOwnerPortalProps {
   storeId: string;
@@ -205,7 +209,12 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
   const [isOffer, setIsOffer] = useState(false);
   const [originalPrice, setOriginalPrice] = useState("");
   const [offerLabel, setOfferLabel] = useState("عرض خاص 🔥");
+  const [offerPriceError, setOfferPriceError] = useState("");
   const [productIsHidden, setProductIsHidden] = useState(false);
+  const storeProfile = useMemo(
+    () => getStoreProfile(currentStore.category, currentStore.name, currentStore.isService),
+    [currentStore.category, currentStore.name, currentStore.isService]
+  );
 
   // Store News Ticker Announcement State
   const [tickerMessage, setTickerMessage] = useState(currentStore.tickerAnnouncement || "");
@@ -406,18 +415,15 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
     setEditingProduct(null);
     setProductName("");
     setProductPrice("");
-    setProductUnit(currentStore.category === "fuel" ? "أسطوانة" : "قطعة");
+    setProductUnit(storeProfile.defaultUnit);
     setProductStock("50");
     setProductCategory(currentStore.category || "restaurants");
     setProductDescription("");
-    setProductImage(
-      currentStore.category === "fuel"
-        ? "https://images.unsplash.com/photo-1527018601619-a508a2be00cd?w=500&auto=format&fit=crop&q=60"
-        : "https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&auto=format&fit=crop&q=60"
-    );
+    setProductImage(storeProfile.defaultImage);
     setIsOffer(false);
     setOriginalPrice("");
     setOfferLabel("عرض خاص 🔥");
+    setOfferPriceError("");
     setProductIsHidden(false);
     setSizes([]);
     setAdditions([]);
@@ -428,7 +434,7 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
     setEditingProduct(prod);
     setProductName(prod.name);
     setProductPrice(prod.price.toString());
-    setProductUnit(prod.unit || "قطعة");
+    setProductUnit(prod.unit || storeProfile.defaultUnit);
     setProductStock(prod.stock !== undefined ? prod.stock.toString() : "50");
     setProductCategory(prod.category || currentStore.category || "restaurants");
     setProductDescription(prod.description || "");
@@ -436,10 +442,28 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
     setIsOffer(Boolean(prod.isOffer));
     setOriginalPrice(prod.originalPrice ? prod.originalPrice.toString() : "");
     setOfferLabel(prod.offerLabel || "عرض خاص 🔥");
+    setOfferPriceError("");
     setProductIsHidden(Boolean(prod.isHidden));
     setSizes(prod.sizes ? [...prod.sizes] : []);
     setAdditions(prod.additions ? [...prod.additions] : []);
     setShowProductModal(true);
+  };
+
+  const handleToggleOfferCheckbox = (checked: boolean) => {
+    setIsOffer(checked);
+    setOfferPriceError("");
+    if (checked && !originalPrice.trim() && productPrice.trim()) {
+      // Auto-copy existing regular price into "before offer" so the merchant only types the new discounted offer price
+      setOriginalPrice(productPrice.trim());
+    }
+  };
+
+  const handleSwapOfferPrices = () => {
+    const prevPrice = productPrice;
+    const prevOrig = originalPrice;
+    setProductPrice(prevOrig);
+    setOriginalPrice(prevPrice);
+    setOfferPriceError("");
   };
 
   const handleToggleHideProduct = (prod: Product, e: React.MouseEvent) => {
@@ -475,10 +499,29 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
     const priceNum = parseFloat(productPrice);
-    if (!productName.trim() || isNaN(priceNum)) return;
+    if (!productName.trim() || isNaN(priceNum) || priceNum <= 0) return;
+
+    const origNum = originalPrice.trim() ? parseFloat(originalPrice) : NaN;
+    if (isOffer) {
+      if (isNaN(origNum) || origNum <= 0) {
+        setOfferPriceError("يرجى إدخال السعر الأساسي قبل العرض حتى يظهر للزبون السعر قبل وبعد العرض.");
+        return;
+      }
+      if (origNum <= priceNum) {
+        setOfferPriceError("سعر العرض يجب أن يكون أقل من السعر الأساسي قبل العرض. يمكنك الضغط على زر تبديل السعرين بالأسفل.");
+        return;
+      }
+    }
+    setOfferPriceError("");
 
     const stockNum = productStock.trim() !== "" && !isNaN(Number(productStock)) ? Number(productStock) : undefined;
     const isDepleted = stockNum !== undefined && stockNum <= 0;
+    const computedDiscountPct = isOffer && !isNaN(origNum) && origNum > priceNum
+      ? Math.max(1, Math.min(99, Math.round(((origNum - priceNum) / origNum) * 100)))
+      : 0;
+    const resolvedOfferLabel = isOffer
+      ? (offerLabel.trim() || `خصم ${computedDiscountPct}%`)
+      : undefined;
 
     if (editingProduct) {
       // Keep existing approval status or reset to pending if major changes
@@ -486,7 +529,7 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
         ...editingProduct,
         name: productName.trim(),
         price: priceNum,
-        unit: productUnit.trim() || "قطعة",
+        unit: productUnit.trim() || storeProfile.defaultUnit,
         stock: stockNum,
         inStock: !isDepleted,
         isAvailable: !isDepleted,
@@ -494,8 +537,8 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
         description: productDescription,
         image: productImage || editingProduct.image,
         isOffer,
-        originalPrice: isOffer && originalPrice ? parseFloat(originalPrice) : undefined,
-        offerLabel: isOffer ? offerLabel : undefined,
+        originalPrice: isOffer && !isNaN(origNum) ? origNum : undefined,
+        offerLabel: resolvedOfferLabel,
         isHidden: productIsHidden,
         sizes: sizes.length > 0 ? sizes : undefined,
         additions: additions.length > 0 ? additions : undefined,
@@ -509,17 +552,17 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
         id: "prod_" + Date.now(),
         name: productName.trim(),
         price: priceNum,
-        unit: productUnit.trim() || "قطعة",
+        unit: productUnit.trim() || storeProfile.defaultUnit,
         stock: stockNum,
         inStock: !isDepleted,
         isAvailable: !isDepleted,
         soldCount: 0,
         category: productCategory,
         description: productDescription,
-        image: productImage || "https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&auto=format&fit=crop&q=60",
+        image: productImage || storeProfile.defaultImage,
         isOffer,
-        originalPrice: isOffer && originalPrice ? parseFloat(originalPrice) : undefined,
-        offerLabel: isOffer ? offerLabel : undefined,
+        originalPrice: isOffer && !isNaN(origNum) ? origNum : undefined,
+        offerLabel: resolvedOfferLabel,
         isHidden: productIsHidden,
         sizes: sizes.length > 0 ? sizes : undefined,
         additions: additions.length > 0 ? additions : undefined,
@@ -1888,8 +1931,12 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
           <div className="bg-white rounded-3xl p-5 sm:p-7 max-w-xl w-full border border-slate-200 shadow-2xl space-y-4 text-right my-auto" dir="rtl">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-black text-slate-800 flex items-center gap-2 text-sm sm:text-base">
-                <Utensils className="w-5 h-5 text-orange-500" />
-                <span>{editingProduct ? "تعديل صنف المتجر والأسعار 🍽️" : "إضافة صنف أو منتج جديد للمتجر 🍽️"}</span>
+                <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${storeProfile.stripIconBgClass}`}>
+                  <StoreProfileIcon profileId={storeProfile.id} className="w-4 h-4" />
+                </span>
+                <span>
+                  {editingProduct ? storeProfile.form.modalEditTitle : storeProfile.form.modalAddTitle}
+                </span>
               </h3>
               <button 
                 type="button"
@@ -1913,57 +1960,72 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
             <form onSubmit={handleSaveProduct} className="space-y-3.5 text-xs text-slate-700">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold mb-1 text-slate-700">اسم الصنف أو المنتج: *</label>
+                  <label className="block font-bold mb-1 text-slate-700">
+                    {storeProfile.form.nameLabel}
+                  </label>
                   <input
                     type="text"
                     required
                     value={productName}
                     onChange={(e) => setProductName(e.target.value)}
-                    placeholder={
-                      currentStore.category === "fuel"
-                        ? "مثال: أسطوانة غاز منزلي، مازوت تدفئة، بنزين..."
-                        : "مثال: شاورما عربي دبل، كولا، جبنة بلدية..."
-                    }
+                    placeholder={storeProfile.form.namePlaceholder}
                     className="w-full py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:outline-hidden focus:border-orange-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold mb-1 text-slate-700">السعر ({currency}): *</label>
+                  <label className={`block font-bold mb-1 ${isOffer ? "text-red-700" : "text-slate-700"}`}>
+                    {isOffer
+                      ? `سعر العرض الجديد (بعد الخصم) (${currency}): *`
+                      : `السعر (${currency}): *`}
+                  </label>
                   <input
                     type="number"
                     required
+                    min="1"
                     value={productPrice}
-                    onChange={(e) => setProductPrice(e.target.value)}
-                    placeholder="25000"
-                    className="w-full py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:outline-hidden focus:border-orange-500"
+                    onChange={(e) => {
+                      setProductPrice(e.target.value);
+                      setOfferPriceError("");
+                    }}
+                    placeholder={isOffer ? "أدخل سعر العرض الأقل بعد الخصم" : "25000"}
+                    className={`w-full py-2.5 px-3 border rounded-xl font-black focus:outline-hidden ${
+                      isOffer
+                        ? "bg-red-50/60 border-red-300 text-red-700 focus:border-red-500"
+                        : "bg-slate-50 border-slate-200 focus:border-orange-500"
+                    }`}
                   />
+                  {isOffer && (
+                    <span className="block text-[10px] font-bold text-red-600 mt-1">
+                      هذا هو السعر النهائي الذي سيظهر للزبون بعد العرض.
+                    </span>
+                  )}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold mb-1 text-slate-700">الوحدة:</label>
+                  <label className="block font-bold mb-1 text-slate-700">
+                    {storeProfile.form.unitLabel}
+                  </label>
                   <select
                     value={productUnit}
                     onChange={(e) => setProductUnit(e.target.value)}
                     className="w-full py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:outline-hidden focus:border-orange-500 text-xs"
                   >
-                    <option value="أسطوانة">أسطوانة</option>
-                    <option value="لتر">لتر</option>
-                    <option value="برميل">برميل</option>
-                    <option value="بيدون">بيدون</option>
-                    <option value="قطعة">قطعة</option>
-                    <option value="وجبة">وجبة</option>
-                    <option value="كيلو">كيلو</option>
-                    <option value="علبة">علبة</option>
-                    <option value="طبق">طبق</option>
-                    <option value="كيس">كيس</option>
+                    {!storeProfile.units.includes(productUnit) && productUnit && (
+                      <option value={productUnit}>{productUnit}</option>
+                    )}
+                    {storeProfile.units.map((u) => (
+                      <option key={u} value={u}>{u}</option>
+                    ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-bold mb-1 text-slate-700">عدد المنتجات / المخزون:</label>
+                  <label className="block font-bold mb-1 text-slate-700">
+                    {storeProfile.form.stockLabel}
+                  </label>
                   <input
                     type="number"
                     value={productStock}
@@ -1993,71 +2055,125 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
               <ImageUploader
                 value={productImage}
                 onChange={(val) => setProductImage(val)}
-                label="صورة الوجبة أو المنتج"
-                helperText="التقط صورة للمنتج بالكاميرا أو استورد صورته من المعرض أو اختر نموذجاً"
+                label={storeProfile.form.imageLabel}
+                helperText={storeProfile.form.imageHelperText}
                 aspectRatio="wide"
-                presets={[
-                  { label: "محروقات وغاز", emoji: "⛽", url: "https://images.unsplash.com/photo-1527018601619-a508a2be00cd?w=500&auto=format&fit=crop&q=60" },
-                  { label: "شاورما عربي", emoji: "🌯", url: "https://images.unsplash.com/photo-1529006557810-274b9b2fc783?w=500&auto=format&fit=crop&q=60" },
-                  { label: "برغر وبطاطا", emoji: "🍔", url: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=60" },
-                  { label: "بيتزا إيطالية", emoji: "🍕", url: "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500&auto=format&fit=crop&q=60" },
-                  { label: "فروج مشوي", emoji: "🍗", url: "https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?w=500&auto=format&fit=crop&q=60" },
-                  { label: "مشروبات وعصير", emoji: "🥤", url: "https://images.unsplash.com/photo-1551024709-8f23befc6f87?w=500&auto=format&fit=crop&q=60" },
-                  { label: "منتجات بقالية", emoji: "🧀", url: "https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&auto=format&fit=crop&q=60" }
-                ]}
+                presets={storeProfile.imagePresets}
               />
 
               <div>
-                <label className="block font-bold mb-1 text-slate-700">الوصف والمكونات:</label>
+                <label className="block font-bold mb-1 text-slate-700">
+                  {storeProfile.form.descLabel}
+                </label>
                 <textarea
                   rows={2}
                   value={productDescription}
                   onChange={(e) => setProductDescription(e.target.value)}
-                  placeholder="اكتب وصفاً أو تفاصيل الصنف والمكونات لزبائنك..."
+                  placeholder={storeProfile.form.descPlaceholder}
                   className="w-full py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-orange-500"
                 />
               </div>
 
               {/* Special Offer / Discount Toggle */}
-              <div className="bg-orange-50/50 p-3.5 rounded-2xl border border-orange-200 space-y-2.5">
+              <div className={`p-3.5 rounded-2xl border space-y-2.5 ${isOffer ? "bg-red-50/60 border-red-300" : "bg-orange-50/50 border-orange-200"}`}>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={isOffer}
-                    onChange={(e) => setIsOffer(e.target.checked)}
-                    className="w-4 h-4 text-orange-500 rounded"
+                    onChange={(e) => handleToggleOfferCheckbox(e.target.checked)}
+                    className="w-4 h-4 text-red-600 rounded"
                   />
                   <span className="font-black text-orange-950">تفعيل كعرض خاص أو تخفيض مميز 🏷️</span>
                 </label>
 
-                {isOffer && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        السعر الأصلي قبل الخصم ({currency}):
-                      </label>
-                      <input
-                        type="number"
-                        value={originalPrice}
-                        onChange={(e) => setOriginalPrice(e.target.value)}
-                        placeholder="مثال: 30000"
-                        className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-bold"
-                      />
+                {isOffer && (() => {
+                  const pNum = parseFloat(productPrice);
+                  const oNum = parseFloat(originalPrice);
+                  const isValidPair = !isNaN(pNum) && !isNaN(oNum) && pNum > 0 && oNum > pNum;
+                  const isReversed = !isNaN(pNum) && !isNaN(oNum) && pNum > 0 && oNum > 0 && oNum <= pNum;
+                  const calcPct = isValidPair ? Math.max(1, Math.min(99, Math.round(((oNum - pNum) / oNum) * 100))) : 0;
+
+                  return (
+                    <div className="space-y-2.5 pt-1">
+                      <p className="text-[11px] font-bold text-slate-700 leading-relaxed">
+                        ضع <strong className="text-red-700">سعر العرض (الأقل)</strong> في مربع السعر الرئيسي بالأعلى، واكتب <strong className="text-slate-900">السعر الأساسي قبل العرض</strong> هنا ليظهر للزبون السعر قبل وبعد الخصم.
+                      </p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-black text-slate-800 mb-1">
+                            السعر الأساسي قبل العرض ({currency}): *
+                          </label>
+                          <input
+                            type="number"
+                            required={isOffer}
+                            min="1"
+                            value={originalPrice}
+                            onChange={(e) => {
+                              setOriginalPrice(e.target.value);
+                              setOfferPriceError("");
+                            }}
+                            placeholder="مثال: 30000"
+                            className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-bold focus:outline-hidden focus:border-red-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            شارة العرض:
+                          </label>
+                          <input
+                            type="text"
+                            value={offerLabel}
+                            onChange={(e) => setOfferLabel(e.target.value)}
+                            placeholder={calcPct > 0 ? `خصم ${calcPct}%` : "خصم 20%، عرض اليوم..."}
+                            className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-bold focus:outline-hidden focus:border-red-500"
+                          />
+                        </div>
+                      </div>
+
+                      {isValidPair && (
+                        <div className="bg-white border border-emerald-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-emerald-800">
+                            هكذا سيظهر للزبون:
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-slate-400 line-through font-bold">
+                              {oNum.toLocaleString()} {currency}
+                            </span>
+                            <span className="text-sm font-black text-red-600">
+                              {pNum.toLocaleString()} {currency}
+                            </span>
+                            <span className="text-[10px] font-black bg-red-600 text-white px-2 py-0.5 rounded-full">
+                              خصم {calcPct}%
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {isReversed && (
+                        <div className="bg-amber-50 border border-amber-300 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-amber-900">
+                            سعر العرض يجب أن يكون أقل من السعر قبل العرض!
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleSwapOfferPrices}
+                            className="shrink-0 flex items-center gap-1 bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black px-2.5 py-1.5 rounded-lg cursor-pointer"
+                          >
+                            <ArrowLeftRight className="w-3 h-3" />
+                            <span>تبديل السعرين</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {offerPriceError && (
+                        <p className="text-[11px] font-black text-red-700 bg-red-100 border border-red-300 rounded-xl px-3 py-2">
+                          {offerPriceError}
+                        </p>
+                      )}
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        شارة العرض:
-                      </label>
-                      <input
-                        type="text"
-                        value={offerLabel}
-                        onChange={(e) => setOfferLabel(e.target.value)}
-                        placeholder="خصم 20%، وجبة مع مشروب..."
-                        className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-bold"
-                      />
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
 
               {/* Product Visibility / Hide Option for Store Owner */}
@@ -2079,22 +2195,43 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                 </p>
               </div>
 
-              {/* Sizes (الأحجام والمقاسات) */}
-              <div className="bg-slate-50 p-3 rounded-2xl border space-y-2">
-                <h4 className="font-black text-slate-800">الأحجام والمقاسات (اختياري):</h4>
+              {/* Activity-Tailored Sizes / Weights / Capacities / Service Options */}
+              <div className={`p-3 rounded-2xl border space-y-2 ${storeProfile.form.panelClass}`}>
+                <h4 className="font-black text-slate-800 flex items-center gap-1.5">
+                  <StoreProfileIcon profileId={storeProfile.id} className="w-4 h-4 text-slate-700" />
+                  <span>{storeProfile.form.optionsLabel}</span>
+                </h4>
+                {storeProfile.form.optionsSuggestions.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {storeProfile.form.optionsSuggestions.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => {
+                          if (!sizes.some((s) => s.name === opt)) {
+                            setSizes([...sizes, { name: opt, price: Number(productPrice) || 0 }]);
+                          }
+                        }}
+                        className={`text-[10px] font-bold px-2 py-1 border rounded-lg cursor-pointer transition-all ${storeProfile.form.chipClass}`}
+                      >
+                        + {opt}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={sizeName}
                     onChange={(e) => setSizeName(e.target.value)}
-                    placeholder="اسم الحجم (صغير، عائلي..)"
+                    placeholder={storeProfile.form.optionNamePlaceholder}
                     className="flex-1 py-1.5 px-3 bg-white border rounded-xl"
                   />
                   <input
                     type="number"
                     value={sizePrice}
                     onChange={(e) => setSizePrice(e.target.value)}
-                    placeholder="فارق السعر (+ل.س)"
+                    placeholder={storeProfile.form.optionPricePlaceholder}
                     className="w-28 py-1.5 px-3 bg-white border rounded-xl"
                   />
                   <button
@@ -2114,7 +2251,7 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                         className="inline-flex items-center gap-1.5 bg-white border px-2.5 py-1 rounded-xl text-[11px] font-bold"
                       >
                         <span>
-                          {sz.name} (+{sz.price} {currency})
+                          {sz.name} ({sz.price.toLocaleString()} {currency})
                         </span>
                         <button
                           type="button"
@@ -2129,23 +2266,41 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                 )}
               </div>
 
-              {/* Additions (الإضافات والخيارات) */}
-              <div className="bg-slate-50 p-3 rounded-2xl border space-y-2">
-                <h4 className="font-black text-slate-800">الإضافات والخيارات الإضافية (اختياري):</h4>
+              {/* Activity-Tailored Additions / Colors / Preparation / Packaging */}
+              <div className={`p-3 rounded-2xl border space-y-2 ${storeProfile.form.panelClass}`}>
+                <h4 className="font-black text-slate-800">{storeProfile.form.additionsLabel}</h4>
+                {storeProfile.form.additionsSuggestions.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {storeProfile.form.additionsSuggestions.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => {
+                          if (!additions.some((a) => a.name === opt)) {
+                            setAdditions([...additions, { name: opt, price: 0 }]);
+                          }
+                        }}
+                        className={`text-[10px] font-bold px-2 py-1 border rounded-lg cursor-pointer transition-all ${storeProfile.form.chipClass}`}
+                      >
+                        + {opt}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={additionName}
                     onChange={(e) => setAdditionName(e.target.value)}
-                    placeholder="اسم الإضافة (جبنة إضافية..)"
+                    placeholder={storeProfile.form.additionNamePlaceholder}
                     className="flex-1 py-1.5 px-3 bg-white border rounded-xl"
                   />
                   <input
                     type="number"
                     value={additionPrice}
                     onChange={(e) => setAdditionPrice(e.target.value)}
-                    placeholder="السعر (+ل.س)"
-                    className="w-28 py-1.5 px-3 bg-white border rounded-xl"
+                    placeholder={storeProfile.form.additionPricePlaceholder}
+                    className="w-32 py-1.5 px-3 bg-white border rounded-xl"
                   />
                   <button
                     type="button"
