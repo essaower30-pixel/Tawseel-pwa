@@ -22,6 +22,12 @@ import {
 } from "../utils/pricing";
 import { getStoreProfile } from "../utils/storeProfiles";
 import { StoreProfileIcon } from "./StoreProfileIcon";
+import {
+  WEIGHT_PRESETS,
+  formatWeightLabel,
+  isKiloUnitProduct,
+  isWeightOptionLabel
+} from "../utils/weight";
 
 interface StoreDetailsProps {
   store: Store;
@@ -65,6 +71,9 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedSize, setSelectedSize] = useState<StoreSize | null>(null);
   const [selectedAdditions, setSelectedAdditions] = useState<StoreAddition[]>([]);
+  const [selectedWeightKg, setSelectedWeightKg] = useState<number>(1);
+  const [selectedWeightInput, setSelectedWeightInput] = useState<string>("1");
+  const [selectedCutNote, setSelectedCutNote] = useState<string>("");
 
   // Price & Budget Slider State
   const [maxPriceFilter, setMaxPriceFilter] = useState<number | null>(null);
@@ -315,6 +324,30 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
 
   const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
+  const getKiloBasePrice = useCallback((product: Product): number => {
+    const fullKiloOption = product.sizes?.find((s) => {
+      const n = (s.name || "").trim();
+      return n === "كيلو" || n === "كيلو كامل" || n === "1 كيلو";
+    });
+    if (fullKiloOption && parseItemPrice(fullKiloOption.price) > 0) {
+      return parseItemPrice(fullKiloOption.price);
+    }
+    return parseItemPrice(product.price);
+  }, [parseItemPrice]);
+
+  const buildWeightSelectedSize = useCallback(
+    (product: Product, weightKg: number, cutNote?: string): StoreSize => {
+      const safeWeight = Number.isFinite(weightKg) && weightKg >= 0.1 ? Math.round(weightKg * 100) / 100 : 1;
+      const basePerKg = getKiloBasePrice(product);
+      const label = formatWeightLabel(safeWeight);
+      return {
+        name: cutNote ? `${label} • ${cutNote}` : label,
+        price: Math.round(basePerKg * safeWeight)
+      };
+    },
+    [getKiloBasePrice]
+  );
+
   const handleOpenCustomization = (product: Product) => {
     if (isStoreClosed) {
       alert(`عذراً، متجر (${store.name}) مغلق حالياً من قِبل صاحبه ولا يستقبل طلبات جديدة.`);
@@ -324,9 +357,13 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
       alert("عذراً، تم تجميد استقبال الطلبات مؤقتاً بسبب ضغط العمل العالي. لا يمكن إضافة أصناف للسلة حالياً.");
       return;
     }
-    if ((product.sizes && product.sizes.length > 0) || (product.additions && product.additions.length > 0)) {
+    const isKilo = isKiloUnitProduct(product);
+    if (isKilo || (product.sizes && product.sizes.length > 0) || (product.additions && product.additions.length > 0)) {
       setSelectedProduct(product);
-      setSelectedSize(product.sizes && product.sizes.length > 0 ? product.sizes[0] : null);
+      setSelectedWeightKg(1);
+      setSelectedWeightInput("1");
+      setSelectedCutNote("");
+      setSelectedSize(isKilo ? buildWeightSelectedSize(product, 1) : (product.sizes && product.sizes.length > 0 ? product.sizes[0] : null));
       setSelectedAdditions([]);
     } else {
       onAddToCart(product);
@@ -341,6 +378,18 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
     );
   };
 
+  const handleSelectWeight = (weightKg: number) => {
+    if (!selectedProduct) return;
+    const maxWeight =
+      selectedProduct.stock !== undefined && selectedProduct.stock >= 0.1
+        ? selectedProduct.stock
+        : 50;
+    const clamped = Math.min(maxWeight, Math.max(0.1, Math.round(weightKg * 100) / 100));
+    setSelectedWeightKg(clamped);
+    setSelectedWeightInput(String(clamped));
+    setSelectedSize(buildWeightSelectedSize(selectedProduct, clamped, selectedCutNote));
+  };
+
   const confirmCustomizationAdd = () => {
     if (isStoreClosed) {
       alert(`عذراً، متجر (${store.name}) مغلق حالياً.`);
@@ -351,16 +400,40 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
       return;
     }
     if (selectedProduct) {
-      onAddToCart(selectedProduct, selectedSize || undefined, selectedAdditions);
+      const sizeToAdd = isKiloUnitProduct(selectedProduct)
+        ? buildWeightSelectedSize(selectedProduct, selectedWeightKg, selectedCutNote)
+        : (selectedSize || undefined);
+      onAddToCart(selectedProduct, sizeToAdd, selectedAdditions);
       setSelectedProduct(null);
       setSelectedSize(null);
       setSelectedAdditions([]);
+      setSelectedWeightKg(1);
+      setSelectedWeightInput("1");
+      setSelectedCutNote("");
     }
   };
 
   const calculateCustomPricing = () => {
     if (!selectedProduct) {
       return { originalTotalItemPrice: 0, totalItemPrice: 0, hasDiscount: false, discountPercent: 0 };
+    }
+    if (isKiloUnitProduct(selectedProduct)) {
+      const weightSize = buildWeightSelectedSize(selectedProduct, selectedWeightKg, selectedCutNote);
+      const basePricing = getCartItemPricing(selectedProduct, store, weightSize, selectedAdditions);
+      // If the product has its own originalPrice > price (and no store-wide discount already applied),
+      // show the proportionally scaled original price before offer.
+      const ownOrig = Number(selectedProduct.originalPrice);
+      const perKg = getKiloBasePrice(selectedProduct);
+      if (!basePricing.hasDiscount && Number.isFinite(ownOrig) && ownOrig > perKg) {
+        const origScaled = Math.round(ownOrig * selectedWeightKg) + basePricing.additionsTotal;
+        return {
+          ...basePricing,
+          originalTotalItemPrice: origScaled,
+          hasDiscount: true,
+          discountPercent: Math.max(1, Math.min(99, Math.round(((ownOrig - perKg) / ownOrig) * 100)))
+        };
+      }
+      return basePricing;
     }
     return getCartItemPricing(selectedProduct, store, selectedSize || undefined, selectedAdditions);
   };
@@ -1182,7 +1255,8 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
         ) : (
           storeProducts.map((product) => {
             const count = getProductCountInCart(product.id);
-            const hasOptions = (product.sizes && product.sizes.length > 0) || (product.additions && product.additions.length > 0);
+            const isKilo = isKiloUnitProduct(product);
+            const hasOptions = isKilo || (product.sizes && product.sizes.length > 0) || (product.additions && product.additions.length > 0);
             const isOutOfStock = product.isAvailable === false || product.inStock === false || (product.stock !== undefined && product.stock <= 0);
             const pricing = getEffectiveProductPricing({ ...product, price: parseItemPrice(product.price) }, store);
 
@@ -1308,7 +1382,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                       className={`w-full xs:w-auto border font-black text-[10px] sm:text-xs py-1.5 px-2.5 sm:px-3 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1 active:scale-95 shrink-0 ${storeProfile.customer.optionTriggerClass}`}
                     >
                       <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                      <span>{storeProfile.customizeButtonLabel}</span>
+                      <span>{isKilo ? "اختر الوزن" : storeProfile.customizeButtonLabel}</span>
                     </button>
                   ) : count > 0 ? (
                     <div className="flex items-center gap-1 sm:gap-1.5 bg-slate-100 p-0.5 sm:p-1 rounded-xl shrink-0 self-end xs:self-auto">
@@ -1917,16 +1991,18 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               transition={{ duration: 0.2 }}
-              className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-right"
+              className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4 text-right"
             >
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
                   <h3 className="font-black text-black text-base">{selectedProduct.name}</h3>
                   <p className="text-slate-900 text-xs font-bold">
-                    اختر الحجم والإضافات المفضلة
+                    {isKiloUnitProduct(selectedProduct)
+                      ? "حدد الوزن المطلوب (ربع، نصف، كيلو ونصف...) أو أدخل وزناً مخصصاً"
+                      : "اختر الحجم والإضافات المفضلة"}
                     {selectedProduct.stock !== undefined && (
                       <span className="text-orange-600 mr-1.5 font-black">
-                        (المتوفر بالمخزون: {selectedProduct.stock} {selectedProduct.unit || "قطعة"})
+                        (المتوفر بالمخزون: {selectedProduct.stock} {selectedProduct.unit || storeProfile.customer.unitInlineLabel})
                       </span>
                     )}
                   </p>
@@ -1934,46 +2010,201 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedProduct(null)}
-                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center text-sm font-bold cursor-pointer"
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center text-sm font-bold cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Sizes / Weights / Capacities / Service Types */}
-              {selectedProduct.sizes && selectedProduct.sizes.length > 0 && (
-                <div className="space-y-2">
-                  <label className="text-xs font-black text-black block">
-                    {storeProfile.customer.sizeModalLabel}
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {selectedProduct.sizes.map((sz) => {
-                      const szPricing = getEffectiveSizePricing(sz.price, selectedProduct, store);
-                      return (
-                        <button
-                          key={sz.name}
-                          type="button"
-                          onClick={() => setSelectedSize(sz)}
-                          className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
-                            selectedSize?.name === sz.name
-                              ? `${storeProfile.customer.optionActiveClass} font-black`
-                              : "border-slate-200 text-black hover:bg-slate-50 font-bold"
-                          }`}
-                        >
-                          <span className="font-black">{sz.name}</span>
-                          {szPricing.hasDiscount && szPricing.originalPrice && (
-                            <span className="text-[9px] text-slate-400 line-through font-bold">
-                              {szPricing.originalPrice.toLocaleString()} ل.س
-                            </span>
-                          )}
-                          <span className={`font-black ${szPricing.hasDiscount ? "text-red-600" : "text-black"}`}>
-                            {szPricing.finalPrice.toLocaleString()} ل.س
+              {/* Weight Selector for Kilo-Based Products (meat, poultry, veggies, sweets, etc.) */}
+              {isKiloUnitProduct(selectedProduct) ? (() => {
+                const perKg = getKiloBasePrice(selectedProduct);
+                const maxWeight =
+                  selectedProduct.stock !== undefined && selectedProduct.stock >= 0.1
+                    ? selectedProduct.stock
+                    : 50;
+                const prodPricing = getEffectiveProductPricing(
+                  { ...selectedProduct, price: perKg },
+                  store
+                );
+                const nonWeightOptions = (selectedProduct.sizes || []).filter(
+                  (sz) => !isWeightOptionLabel(sz.name)
+                );
+
+                return (
+                  <div className="space-y-3">
+                    <div className="space-y-2">
+                      <label className="text-xs font-black text-black flex items-center justify-between">
+                        <span>حدد الوزن المطلوب:</span>
+                        <span className="text-[11px] font-black text-slate-500">
+                          سعر الكيلو:{" "}
+                          <span className={prodPricing.hasDiscount ? "text-red-600" : "text-slate-900"}>
+                            {prodPricing.finalPrice.toLocaleString()} ل.س
                           </span>
+                        </span>
+                      </label>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        {WEIGHT_PRESETS.map((preset) => {
+                          const isDisabled = preset.kg > maxWeight;
+                          const isSelected = Math.abs(selectedWeightKg - preset.kg) < 0.001;
+                          const presetFinal = Math.round(prodPricing.finalPrice * preset.kg);
+                          const presetOrig =
+                            prodPricing.hasDiscount && prodPricing.originalPrice
+                              ? Math.round(prodPricing.originalPrice * preset.kg)
+                              : null;
+
+                          return (
+                            <button
+                              key={preset.kg}
+                              type="button"
+                              disabled={isDisabled}
+                              onClick={() => handleSelectWeight(preset.kg)}
+                              className={`p-2 rounded-xl border text-xs transition-all flex flex-col items-center gap-0.5 ${
+                                isDisabled
+                                  ? "border-slate-100 bg-slate-50 text-slate-300 cursor-not-allowed"
+                                  : isSelected
+                                  ? `${storeProfile.customer.optionActiveClass} font-black cursor-pointer`
+                                  : "border-slate-200 text-black hover:bg-slate-50 font-bold cursor-pointer"
+                              }`}
+                            >
+                              <span className="font-black text-[11px] leading-tight">{preset.shortLabel}</span>
+                              {presetOrig && (
+                                <span className="text-[9px] text-slate-400 line-through font-bold">
+                                  {presetOrig.toLocaleString()}
+                                </span>
+                              )}
+                              <span
+                                className={`font-black text-[10px] sm:text-[11px] ${
+                                  isDisabled
+                                    ? "text-slate-300"
+                                    : prodPricing.hasDiscount
+                                    ? "text-red-600"
+                                    : "text-slate-800"
+                                }`}
+                              >
+                                {presetFinal.toLocaleString()} ل.س
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Custom Weight Stepper & Direct Input */}
+                    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black text-slate-800 shrink-0">وزن مخصص:</span>
+                      <div className="flex items-center gap-1.5" dir="ltr">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectWeight(selectedWeightKg - 0.25)}
+                          disabled={selectedWeightKg <= 0.25}
+                          className="w-8 h-8 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-black flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                          title="إنقاص ربع كيلو"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
                         </button>
-                      );
-                    })}
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          step="0.25"
+                          min="0.1"
+                          max={maxWeight}
+                          value={selectedWeightInput}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSelectedWeightInput(val);
+                            const num = parseFloat(val);
+                            if (Number.isFinite(num) && num >= 0.1) {
+                              const clamped = Math.min(maxWeight, Math.round(num * 100) / 100);
+                              setSelectedWeightKg(clamped);
+                              setSelectedSize(buildWeightSelectedSize(selectedProduct, clamped, selectedCutNote));
+                            }
+                          }}
+                          className="w-16 text-center py-1.5 px-1 bg-white border border-slate-300 rounded-xl font-black text-sm text-slate-900 focus:outline-hidden focus:border-orange-500"
+                        />
+                        <span className="text-xs font-black text-slate-700">كغ</span>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectWeight(selectedWeightKg + 0.25)}
+                          disabled={selectedWeightKg + 0.25 > maxWeight}
+                          className="w-8 h-8 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-black flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                          title="زيادة ربع كيلو"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Non-weight cutting / preparation options if merchant defined any */}
+                    {nonWeightOptions.length > 0 && (
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-black text-black block">
+                          طريقة التقطيع أو التجهيز (اختياري):
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {nonWeightOptions.map((opt) => {
+                            const isActive = selectedCutNote === opt.name;
+                            return (
+                              <button
+                                key={opt.name}
+                                type="button"
+                                onClick={() => {
+                                  const nextNote = isActive ? "" : opt.name;
+                                  setSelectedCutNote(nextNote);
+                                  setSelectedSize(buildWeightSelectedSize(selectedProduct, selectedWeightKg, nextNote));
+                                }}
+                                className={`px-3 py-1.5 rounded-xl border text-xs font-black transition-all cursor-pointer ${
+                                  isActive
+                                    ? storeProfile.customer.optionActiveClass
+                                    : "bg-white border-slate-200 text-slate-800 hover:bg-slate-50"
+                                }`}
+                              >
+                                {opt.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
+                );
+              })() : (
+                /* Regular Sizes / Capacities / Service Types */
+                selectedProduct.sizes && selectedProduct.sizes.length > 0 && (
+                  <div className="space-y-2">
+                    <label className="text-xs font-black text-black block">
+                      {storeProfile.customer.sizeModalLabel}
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {selectedProduct.sizes.map((sz) => {
+                        const szPricing = getEffectiveSizePricing(sz.price, selectedProduct, store);
+                        return (
+                          <button
+                            key={sz.name}
+                            type="button"
+                            onClick={() => setSelectedSize(sz)}
+                            className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
+                              selectedSize?.name === sz.name
+                                ? `${storeProfile.customer.optionActiveClass} font-black`
+                                : "border-slate-200 text-black hover:bg-slate-50 font-bold"
+                            }`}
+                          >
+                            <span className="font-black">{sz.name}</span>
+                            {szPricing.hasDiscount && szPricing.originalPrice && (
+                              <span className="text-[9px] text-slate-400 line-through font-bold">
+                                {szPricing.originalPrice.toLocaleString()} ل.س
+                              </span>
+                            )}
+                            <span className={`font-black ${szPricing.hasDiscount ? "text-red-600" : "text-black"}`}>
+                              {szPricing.finalPrice.toLocaleString()} ل.س
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )
               )}
 
               {/* Additions / Colors / Preparation / Packaging */}
@@ -2019,10 +2250,14 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
               {(() => {
                 const customPricing = calculateCustomPricing();
                 return (
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
                     <div>
-                      <span className="text-[10px] text-slate-400 block font-bold">السعر النهائي</span>
-                      <div className="flex items-baseline gap-1.5">
+                      <span className="text-[10px] text-slate-500 block font-bold">
+                        {isKiloUnitProduct(selectedProduct)
+                          ? `السعر لـ ${formatWeightLabel(selectedWeightKg)}`
+                          : "السعر النهائي"}
+                      </span>
+                      <div className="flex items-baseline gap-1.5 flex-wrap">
                         <span className={`text-lg font-black ${customPricing.hasDiscount ? "text-red-600" : "text-slate-900"}`}>
                           {customPricing.totalItemPrice.toLocaleString()} ل.س
                         </span>
@@ -2033,13 +2268,13 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                         )}
                       </div>
                     </div>
-                <button
-                  type="button"
-                  onClick={confirmCustomizationAdd}
-                  className="bg-orange-500 hover:bg-orange-600 text-white font-black text-xs py-3 px-6 rounded-xl shadow-md transition-all cursor-pointer"
-                >
-                  تأكيد وإضافة للسلة
-                </button>
+                    <button
+                      type="button"
+                      onClick={confirmCustomizationAdd}
+                      className={`${storeProfile.customer.addButtonClass} font-black text-xs py-3 px-6 rounded-xl shadow-md transition-all cursor-pointer active:scale-95 whitespace-nowrap`}
+                    >
+                      تأكيد وإضافة للسلة
+                    </button>
                   </div>
                 );
               })()}

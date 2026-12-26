@@ -64,6 +64,7 @@ import {
 } from "../utils/pricing";
 import { getStoreProfile } from "../utils/storeProfiles";
 import { StoreProfileIcon } from "./StoreProfileIcon";
+import { getSuggestedOptionPrice } from "../utils/weight";
 
 interface StoreOwnerPortalProps {
   storeId: string;
@@ -2209,7 +2210,8 @@ export const StoreOwnerPortal: React.FC<StoreOwnerPortalProps> = ({
                         type="button"
                         onClick={() => {
                           if (!sizes.some((s) => s.name === opt)) {
-                            setSizes([...sizes, { name: opt, price: Number(productPrice) || 0 }]);
+                            const suggestedPrice = getSuggestedOptionPrice(opt, Number(productPrice) || 0);
+                            setSizes([...sizes, { name: opt, price: suggestedPrice }]);
                           }
                         }}
                         className={`text-[10px] font-bold px-2 py-1 border rounded-lg cursor-pointer transition-all ${storeProfile.form.chipClass}`}

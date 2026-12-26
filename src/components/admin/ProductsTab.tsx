@@ -28,6 +28,7 @@ import { matchesArabicSearch } from "../../utils/arabicSearch";
 import { getEffectiveProductPricing } from "../../utils/pricing";
 import { getStoreProfile } from "../../utils/storeProfiles";
 import { StoreProfileIcon } from "../StoreProfileIcon";
+import { getSuggestedOptionPrice } from "../../utils/weight";
 
 interface ProductsTabProps {
   products: Product[];
@@ -991,7 +992,8 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
                         type="button"
                         onClick={() => {
                           if (!sizes.some((s) => s.name === opt)) {
-                            setSizes([...sizes, { name: opt, price: Number(price) || 0 }]);
+                            const suggestedPrice = getSuggestedOptionPrice(opt, Number(price) || 0);
+                            setSizes([...sizes, { name: opt, price: suggestedPrice }]);
                           }
                         }}
                         className={`text-[10px] font-bold px-2 py-1 border rounded-lg cursor-pointer transition-all ${formProfile.form.chipClass}`}
