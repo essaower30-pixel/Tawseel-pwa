@@ -507,11 +507,18 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({
                       <span>محتويات الطلب ({order.items.length} صنف):</span>
                     </h5>
                     {order.items && order.items.length > 0 ? (
-                      <div className="space-y-1 text-[11px] text-slate-700 max-h-28 overflow-y-auto">
+                      <div className="space-y-1.5 text-[11px] text-slate-700 max-h-44 overflow-y-auto">
                         {order.items.map((it, idx) => (
-                          <div key={idx} className="flex items-center justify-between">
-                            <span>{it.quantity}x {it.product.name} {it.selectedSize ? `(${it.selectedSize.name})` : ""}</span>
-                            <span className="font-bold">{it.totalItemPrice.toLocaleString()} {currency}</span>
+                          <div key={idx} className="space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span>{it.quantity}x {it.product.name} {it.selectedSize ? `(${it.selectedSize.name})` : ""}</span>
+                              <span className="font-bold shrink-0">{it.totalItemPrice.toLocaleString()} {currency}</span>
+                            </div>
+                            {it.itemNote && it.itemNote.trim() && (
+                              <p className="text-[10px] font-bold text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-2 py-0.5 leading-relaxed">
+                                ملاحظة: {it.itemNote}
+                              </p>
+                            )}
                           </div>
                         ))}
                       </div>

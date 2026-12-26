@@ -1,15 +1,17 @@
 import React, { useState } from "react";
-import { ArrowRight, Trash2, Plus, Minus, Tag, Check, MapPin, Phone, User, ShoppingCart, ShieldCheck, Sparkles, X, Gift, Scale } from "lucide-react";
+import { ArrowRight, Trash2, Plus, Minus, Tag, Check, MapPin, Phone, User, ShoppingCart, ShieldCheck, Sparkles, X, Gift, Scale, Edit3 } from "lucide-react";
 import { CartItem, Coupon, MapNode, Store, StoreAddition, StoreSize, UserProfile } from "../types";
 import { initialCoupons } from "../data/adminInitialData";
 import { TermsAgreementModal } from "./TermsAgreementModal";
 import { requestNotificationPermission } from "../utils/soundNotifications";
 import { subscribeToPushNotifications, isPushSupported } from "../utils/pushManager";
+import { getStoreProfile } from "../utils/storeProfiles";
 
 interface CartCheckoutProps {
   cartItems: CartItem[];
-  onAddToCart: (product: any, selectedSize?: StoreSize, selectedAdditions?: StoreAddition[]) => void;
-  onRemoveFromCart: (product: any, selectedSize?: StoreSize, selectedAdditions?: StoreAddition[]) => void;
+  onAddToCart: (product: any, selectedSize?: StoreSize, selectedAdditions?: StoreAddition[], itemNote?: string) => void;
+  onRemoveFromCart: (product: any, selectedSize?: StoreSize, selectedAdditions?: StoreAddition[], itemNote?: string) => void;
+  onUpdateItemNote?: (index: number, note: string) => void;
   onClearCart: () => void;
   onCheckout: (orderDetails: any) => void;
   onBackToShopping: () => void;
@@ -26,6 +28,7 @@ export const CartCheckout: React.FC<CartCheckoutProps> = ({
   cartItems,
   onAddToCart,
   onRemoveFromCart,
+  onUpdateItemNote,
   onClearCart,
   onCheckout,
   onBackToShopping,
@@ -67,6 +70,7 @@ export const CartCheckout: React.FC<CartCheckoutProps> = ({
 
   const currentStoreId = cartItems.length > 0 ? cartItems[0].product.storeId : "";
   const currentStore = stores.find((s) => s.id === currentStoreId);
+  const storeProfile = getStoreProfile(currentStore?.category, currentStore?.name, currentStore?.isService);
 
   const subtotal = cartItems.reduce((sum, item) => sum + item.totalItemPrice * item.quantity, 0);
   const totalItemOfferSavings = cartItems.reduce((sum, item) => {
@@ -180,11 +184,20 @@ export const CartCheckout: React.FC<CartCheckoutProps> = ({
       mapNodes.find(n => n.id === selectedLandmark || n.arabicName === selectedLandmark || n.name === selectedLandmark)?.name || 
       selectedLandmark;
 
+    const sanitizedItems = cartItems.map((item) => {
+      const cleanNote = (item.itemNote || "").trim();
+      if (cleanNote) {
+        return { ...item, itemNote: cleanNote };
+      }
+      const { itemNote: _unused, ...rest } = item;
+      return rest;
+    });
+
     onCheckout({
       storeId: currentStoreId,
       storeName: currentStore ? currentStore.name : "متجر محلي",
       storePhone: currentStore?.ownerPhone || currentStore?.contactPhone || "",
-      items: cartItems,
+      items: sanitizedItems,
       subtotal,
       deliveryFee,
       discount: discountAmount,
@@ -317,7 +330,9 @@ export const CartCheckout: React.FC<CartCheckoutProps> = ({
                         </h4>
                         {item.selectedSize && (
                           <span className="text-xs text-orange-700 font-black block">
-                            الحجم: {item.selectedSize.name}
+                            {/كيلو|كغ|غرام|وقية|\b\d+\s*غ\b/.test(item.selectedSize.name)
+                              ? "الوزن / الخيار"
+                              : "الخيار / الحجم"}: {item.selectedSize.name}
                           </span>
                         )}
                         {item.selectedAdditions && item.selectedAdditions.length > 0 && (
@@ -350,13 +365,33 @@ export const CartCheckout: React.FC<CartCheckoutProps> = ({
                       </div>
                     </div>
 
+                    {/* Optional Per-Item Customer Notes Box (empty by default with tailored example) */}
+                    <div className="bg-amber-50/40 border border-slate-200/90 focus-within:border-orange-400 focus-within:bg-white rounded-2xl p-2.5 space-y-1 transition-colors">
+                      <label
+                        htmlFor={`cart-item-note-${idx}`}
+                        className="text-[11px] font-black text-slate-800 flex items-center gap-1.5"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-orange-500 shrink-0" />
+                        <span>{storeProfile.customer.itemNoteLabel}</span>
+                      </label>
+                      <textarea
+                        id={`cart-item-note-${idx}`}
+                        rows={2}
+                        value={item.itemNote || ""}
+                        onChange={(e) => onUpdateItemNote?.(idx, e.target.value)}
+                        maxLength={300}
+                        placeholder={storeProfile.customer.itemNotePlaceholder}
+                        className="w-full bg-transparent text-xs font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-medium outline-none resize-none leading-relaxed"
+                      />
+                    </div>
+
                     {/* Bottom Row: Quantity Controls & Subtotal */}
                     <div className="flex items-center justify-between gap-3 bg-slate-50 p-2 sm:p-2.5 rounded-2xl border border-slate-200/80 w-full">
                       <div className="flex items-center gap-2">
                         <div className="flex items-center gap-2 bg-white px-2 py-1 rounded-xl border border-slate-200 shadow-xs">
                           <button
                             type="button"
-                            onClick={() => onRemoveFromCart(item.product, item.selectedSize, item.selectedAdditions)}
+                            onClick={() => onRemoveFromCart(item.product, item.selectedSize, item.selectedAdditions, item.itemNote)}
                             className="w-7 h-7 bg-slate-100 hover:bg-red-50 text-slate-900 hover:text-red-600 rounded-lg flex items-center justify-center font-black transition-colors cursor-pointer"
                             title={item.quantity === 1 ? "حذف الصنف من السلة" : "تقليل الكمية"}
                           >
@@ -374,7 +409,7 @@ export const CartCheckout: React.FC<CartCheckoutProps> = ({
                             disabled={item.product.stock !== undefined && item.quantity >= item.product.stock}
                             onClick={() => {
                               if (item.product.stock !== undefined && item.quantity >= item.product.stock) return;
-                              onAddToCart(item.product, item.selectedSize, item.selectedAdditions);
+                              onAddToCart(item.product, item.selectedSize, item.selectedAdditions, item.itemNote);
                             }}
                             className={`w-7 h-7 rounded-lg flex items-center justify-center font-black transition-colors ${
                               item.product.stock !== undefined && item.quantity >= item.product.stock
@@ -392,7 +427,7 @@ export const CartCheckout: React.FC<CartCheckoutProps> = ({
                             type="button"
                             onClick={() => {
                               for (let i = 0; i < item.quantity; i++) {
-                                onRemoveFromCart(item.product, item.selectedSize, item.selectedAdditions);
+                                onRemoveFromCart(item.product, item.selectedSize, item.selectedAdditions, item.itemNote);
                               }
                             }}
                             className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all cursor-pointer"

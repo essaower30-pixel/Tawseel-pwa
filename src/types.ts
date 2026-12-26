@@ -90,6 +90,7 @@ export interface CartItem {
   totalItemPrice: number;
   originalItemPrice?: number;
   appliedDiscountPercent?: number;
+  itemNote?: string;
 }
 
 export interface UserProfile {

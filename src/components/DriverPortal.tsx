@@ -687,14 +687,21 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
                       {order.items && order.items.length > 0 && (
                         <div className="divide-y divide-slate-200 text-slate-700">
                           {order.items.map((it, idx) => (
-                            <div key={idx} className="py-1 flex items-center justify-between">
-                              <span>{it.quantity}x {it.product?.name || "صنف"} {it.selectedSize ? `(${it.selectedSize.name})` : ""}</span>
-                              <span className="font-mono font-bold">
-                                {it.totalItemPrice !== undefined
-                                  ? it.totalItemPrice.toLocaleString()
-                                  : ((it.product?.price || 0) * (it.quantity || 1)).toLocaleString()}{" "}
-                                {currency}
-                              </span>
+                            <div key={idx} className="py-1.5 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span>{it.quantity}x {it.product?.name || "صنف"} {it.selectedSize ? `(${it.selectedSize.name})` : ""}</span>
+                                <span className="font-mono font-bold shrink-0">
+                                  {it.totalItemPrice !== undefined
+                                    ? it.totalItemPrice.toLocaleString()
+                                    : ((it.product?.price || 0) * (it.quantity || 1)).toLocaleString()}{" "}
+                                  {currency}
+                                </span>
+                              </div>
+                              {it.itemNote && it.itemNote.trim() && (
+                                <p className="text-[10px] font-bold text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-2 py-0.5 leading-relaxed">
+                                  ملاحظة: {it.itemNote}
+                                </p>
+                              )}
                             </div>
                           ))}
                         </div>

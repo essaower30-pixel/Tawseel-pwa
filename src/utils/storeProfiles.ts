@@ -66,6 +66,8 @@ export interface StoreProfile {
   customer: {
     sizeModalLabel: string;
     additionsModalLabel: string;
+    itemNoteLabel: string;
+    itemNotePlaceholder: string;
     addButtonClass: string;
     optionTriggerClass: string;
     optionActiveClass: string;
@@ -129,6 +131,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر حجم الوجبة:",
       additionsModalLabel: "إضافات وصوصات اختيارية:",
+      itemNoteLabel: "ملاحظاتك لهذا الصنف (اختياري):",
+      itemNotePlaceholder: "مثال: بدون مخلل، زيادة ثومية، بدون حد، مقسومة نصفين...",
       addButtonClass: "bg-orange-500 hover:bg-orange-600 text-white",
       optionTriggerClass: "bg-orange-50 hover:bg-orange-100 text-orange-700 border-orange-200",
       optionActiveClass: "bg-orange-50 border-orange-500 text-orange-700 shadow-xs",
@@ -191,6 +195,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر حجم العبوة أو الوزن:",
       additionsModalLabel: "خيارات إضافية (اختياري):",
+      itemNoteLabel: "ملاحظاتك لهذا الصنف (اختياري):",
+      itemNotePlaceholder: "مثال: نوع أو نكهة معينة، تاريخ صلاحية حديث، أو بديل مناسب عند عدم التوفر...",
       addButtonClass: "bg-emerald-600 hover:bg-emerald-700 text-white",
       optionTriggerClass: "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200",
       optionActiveClass: "bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs",
@@ -253,6 +259,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر المقاس المناسب:",
       additionsModalLabel: "اختر اللون أو الإضافات (اختياري):",
+      itemNoteLabel: "ملاحظاتك لهذه القطعة (اختياري):",
+      itemNotePlaceholder: "مثال: اللون المفضل، المقاس الدقيق، أو تغليفها كهدية...",
       addButtonClass: "bg-purple-600 hover:bg-purple-700 text-white",
       optionTriggerClass: "bg-purple-50 hover:bg-purple-100 text-purple-700 border-purple-200",
       optionActiveClass: "bg-purple-50 border-purple-500 text-purple-800 shadow-xs",
@@ -315,6 +323,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر الوزن أو التقطيع:",
       additionsModalLabel: "تجهيز أو إضافات اختيارية:",
+      itemNoteLabel: "ملاحظات التجهيز والتقطيع (اختياري):",
+      itemNotePlaceholder: "مثال: الدجاج قطعة واحدة أو مقطّع وبدون جلد، واللحم مفروم ناعم أو خشن أو قطعة واحدة...",
       addButtonClass: "bg-rose-600 hover:bg-rose-700 text-white",
       optionTriggerClass: "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200",
       optionActiveClass: "bg-rose-50 border-rose-500 text-rose-800 shadow-xs",
@@ -377,6 +387,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر الوزن أو العبوة:",
       additionsModalLabel: "مواصفات الانتقاء (اختياري):",
+      itemNoteLabel: "ملاحظات الانتقاء والحجم (اختياري):",
+      itemNotePlaceholder: "مثال: حبات متوسطة، صلبة للتخزين أو ناضجة للأكل اليوم، قاسية أو طرية...",
       addButtonClass: "bg-lime-600 hover:bg-lime-700 text-white",
       optionTriggerClass: "bg-lime-50 hover:bg-lime-100 text-lime-800 border-lime-200",
       optionActiveClass: "bg-lime-50 border-lime-500 text-lime-900 shadow-xs",
@@ -439,6 +451,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر الوزن أو حجم الصينية:",
       additionsModalLabel: "تزيين أو تغليف اختياري:",
+      itemNoteLabel: "ملاحظات التحضير والتغليف (اختياري):",
+      itemNotePlaceholder: "مثال: مقطّع قطع صغيرة، قطر خفيف أو زيادة، أو الكتابة على القالب...",
       addButtonClass: "bg-amber-500 hover:bg-amber-600 text-white",
       optionTriggerClass: "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200",
       optionActiveClass: "bg-amber-50 border-amber-500 text-amber-900 shadow-xs",
@@ -499,6 +513,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر الحجم أو التركيز:",
       additionsModalLabel: "ملحقات إضافية (اختياري):",
+      itemNoteLabel: "ملاحظاتك للصيدلي (اختياري):",
+      itemNotePlaceholder: "مثال: عيار محدد، لكبار السن أو الأطفال، أو قبول البديل المكافئ...",
       addButtonClass: "bg-teal-600 hover:bg-teal-700 text-white",
       optionTriggerClass: "bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-200",
       optionActiveClass: "bg-teal-50 border-teal-500 text-teal-800 shadow-xs",
@@ -558,6 +574,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر السعة أو الكمية:",
       additionsModalLabel: "ملحقات أو خدمات إضافية:",
+      itemNoteLabel: "ملاحظات التعبئة والتوصيل (اختياري):",
+      itemNotePlaceholder: "مثال: تبديل أسطوانة فارغة، الطابق الثاني، أو الحاجة لمنظم غاز...",
       addButtonClass: "bg-slate-900 hover:bg-slate-800 text-amber-400",
       optionTriggerClass: "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300",
       optionActiveClass: "bg-amber-50 border-amber-500 text-amber-950 shadow-xs",
@@ -617,6 +635,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر نوع المعاينة أو الخدمة:",
       additionsModalLabel: "فحوصات إضافية (اختياري):",
+      itemNoteLabel: "ملاحظاتك للعيادة (اختياري):",
+      itemNotePlaceholder: "مثال: الوقت المناسب، عمر المريض، أو وصف مختصر للحالة...",
       addButtonClass: "bg-cyan-600 hover:bg-cyan-700 text-white",
       optionTriggerClass: "bg-cyan-50 hover:bg-cyan-100 text-cyan-700 border-cyan-200",
       optionActiveClass: "bg-cyan-50 border-cyan-500 text-cyan-800 shadow-xs",
@@ -677,6 +697,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر نوع الخدمة المطلوبة:",
       additionsModalLabel: "إضافات أو خدمات مساعدة:",
+      itemNoteLabel: "تفاصيل العطل أو العمل (اختياري):",
+      itemNotePlaceholder: "مثال: وصف مكان العطل، نوع الجهاز، أو الوقت الأنسب للزيارة...",
       addButtonClass: "bg-blue-600 hover:bg-blue-700 text-white",
       optionTriggerClass: "bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200",
       optionActiveClass: "bg-blue-50 border-blue-500 text-blue-800 shadow-xs",
@@ -736,6 +758,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر نوع المشوار:",
       additionsModalLabel: "خدمات إضافية (اختياري):",
+      itemNoteLabel: "تفاصيل المشوار أو الحمولة (اختياري):",
+      itemNotePlaceholder: "مثال: عدد الركاب، نقطة الانطلاق والوصول، أو وقت التحرك المطلوب...",
       addButtonClass: "bg-amber-500 hover:bg-amber-600 text-slate-950",
       optionTriggerClass: "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200",
       optionActiveClass: "bg-amber-50 border-amber-500 text-amber-950 shadow-xs",
@@ -795,6 +819,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر السعة أو الإصدار:",
       additionsModalLabel: "اختر اللون أو الملحقات:",
+      itemNoteLabel: "ملاحظاتك للمواصفات (اختياري):",
+      itemNotePlaceholder: "مثال: نوع المدخل (تايب سي)، اللون المطلوب، أو موديل جهازك...",
       addButtonClass: "bg-indigo-600 hover:bg-indigo-700 text-white",
       optionTriggerClass: "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200",
       optionActiveClass: "bg-indigo-50 border-indigo-500 text-indigo-800 shadow-xs",
@@ -854,6 +880,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر الحجم أو السعة:",
       additionsModalLabel: "التغليف أو الخيارات الإضافية:",
+      itemNoteLabel: "ملاحظاتك للمنتج (اختياري):",
+      itemNotePlaceholder: "مثال: درجة اللون، نوع البشرة، أو طلب تغليف هدية...",
       addButtonClass: "bg-pink-600 hover:bg-pink-700 text-white",
       optionTriggerClass: "bg-pink-50 hover:bg-pink-100 text-pink-700 border-pink-200",
       optionActiveClass: "bg-pink-50 border-pink-500 text-pink-800 shadow-xs",
@@ -914,6 +942,8 @@ export const STORE_PROFILES: Record<StoreProfileId, StoreProfile> = {
     customer: {
       sizeModalLabel: "اختر الحجم أو الخيار:",
       additionsModalLabel: "إضافات اختيارية:",
+      itemNoteLabel: "ملاحظاتك لهذا الصنف (اختياري):",
+      itemNotePlaceholder: "مثال: اكتب أي تفاصيل أو مواصفات خاصة تريدها لهذا الصنف...",
       addButtonClass: "bg-orange-500 hover:bg-orange-600 text-white",
       optionTriggerClass: "bg-orange-50 hover:bg-orange-100 text-orange-700 border-orange-200",
       optionActiveClass: "bg-orange-50 border-orange-500 text-orange-700 shadow-xs",

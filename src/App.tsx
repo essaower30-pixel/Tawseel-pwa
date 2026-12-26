@@ -354,6 +354,7 @@ export default function App() {
     pendingProduct: Product;
     pendingSize?: StoreSize;
     pendingAdditions?: StoreAddition[];
+    pendingItemNote?: string;
     targetStore: Store;
     currentStore?: Store;
   } | null>(null);
@@ -4141,7 +4142,14 @@ export default function App() {
   }, [userRole, userProfile]);
 
   // Handlers for Cart
-  const handleAddToCart = (product: Product, selectedSize?: StoreSize, selectedAdditions: StoreAddition[] = []) => {
+  const handleAddToCart = (
+    product: Product,
+    selectedSize?: StoreSize,
+    selectedAdditions: StoreAddition[] = [],
+    itemNote?: string
+  ) => {
+    const cleanNote = (itemNote || "").trim() || undefined;
+
     // Check if emergency rush / freeze mode is active
     if (emergencyRush) {
       addToastNotification({
@@ -4195,6 +4203,7 @@ export default function App() {
         pendingProduct: product,
         pendingSize: selectedSize,
         pendingAdditions: selectedAdditions,
+        pendingItemNote: cleanNote,
         targetStore,
         currentStore
       });
@@ -4207,7 +4216,8 @@ export default function App() {
         const sameSize = (item.selectedSize?.name || "") === (selectedSize?.name || "");
         const itemAdditions = item.selectedAdditions?.map((a) => a.name).sort().join(",") || "";
         const targetAdditions = selectedAdditions.map((a) => a.name).sort().join(",") || "";
-        return sameSize && itemAdditions === targetAdditions;
+        const sameNote = (item.itemNote || "").trim() === (cleanNote || "");
+        return sameSize && itemAdditions === targetAdditions && sameNote;
       });
 
       if (existing) {
@@ -4229,21 +4239,32 @@ export default function App() {
           selectedAdditions,
           totalItemPrice: pricing.totalItemPrice,
           originalItemPrice: pricing.hasDiscount ? pricing.originalTotalItemPrice : undefined,
-          appliedDiscountPercent: pricing.hasDiscount ? pricing.discountPercent : undefined
+          appliedDiscountPercent: pricing.hasDiscount ? pricing.discountPercent : undefined,
+          ...(cleanNote ? { itemNote: cleanNote } : {})
         }
       ];
     });
   };
 
-  const handleRemoveFromCart = (product: Product, selectedSize?: StoreSize, selectedAdditions: StoreAddition[] = []) => {
+  const handleRemoveFromCart = (
+    product: Product,
+    selectedSize?: StoreSize,
+    selectedAdditions: StoreAddition[] = [],
+    itemNote?: string
+  ) => {
+    const cleanNote = (itemNote || "").trim();
     setCartItems((prev) => {
-      const existing = prev.find((item) => {
+      const matchesBase = (item: CartItem) => {
         if (item.product.id !== product.id) return false;
         const sameSize = (item.selectedSize?.name || "") === (selectedSize?.name || "");
         const itemAdditions = item.selectedAdditions?.map((a) => a.name).sort().join(",") || "";
         const targetAdditions = selectedAdditions.map((a) => a.name).sort().join(",") || "";
         return sameSize && itemAdditions === targetAdditions;
-      });
+      };
+
+      const existing =
+        prev.find((item) => matchesBase(item) && (item.itemNote || "").trim() === cleanNote) ||
+        prev.find(matchesBase);
 
       if (!existing) return prev;
 
@@ -4255,9 +4276,18 @@ export default function App() {
     });
   };
 
+  const handleUpdateCartItemNote = (index: number, note: string) => {
+    setCartItems((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== index) return item;
+        return { ...item, itemNote: note };
+      })
+    );
+  };
+
   const handleConfirmStoreSwitch = () => {
     if (!storeConflictModal) return;
-    const { pendingProduct, pendingSize, pendingAdditions, targetStore } = storeConflictModal;
+    const { pendingProduct, pendingSize, pendingAdditions, pendingItemNote, targetStore } = storeConflictModal;
     const fullTargetStore = stores.find((s) => s.id === pendingProduct.storeId) || targetStore;
     const pricing = getCartItemPricing(pendingProduct, fullTargetStore, pendingSize, pendingAdditions || []);
     setCartItems([
@@ -4268,7 +4298,8 @@ export default function App() {
         selectedAdditions: pendingAdditions,
         totalItemPrice: pricing.totalItemPrice,
         originalItemPrice: pricing.hasDiscount ? pricing.originalTotalItemPrice : undefined,
-        appliedDiscountPercent: pricing.hasDiscount ? pricing.discountPercent : undefined
+        appliedDiscountPercent: pricing.hasDiscount ? pricing.discountPercent : undefined,
+        ...(pendingItemNote ? { itemNote: pendingItemNote } : {})
       }
     ]);
     addToastNotification({
@@ -5956,6 +5987,7 @@ export default function App() {
                 cartItems={cartItems}
                 onAddToCart={handleAddToCart}
                 onRemoveFromCart={handleRemoveFromCart}
+                onUpdateItemNote={handleUpdateCartItemNote}
                 onClearCart={() => setCartItems([])}
                 onCheckout={handleCheckout}
                 onBackToShopping={() => setIsViewingCart(false)}

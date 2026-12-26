@@ -33,8 +33,8 @@ interface StoreDetailsProps {
   store: Store;
   onBack: () => void;
   cartItems: CartItem[];
-  onAddToCart: (product: Product, selectedSize?: StoreSize, selectedAdditions?: StoreAddition[]) => void;
-  onRemoveFromCart: (product: Product, selectedSize?: StoreSize, selectedAdditions?: StoreAddition[]) => void;
+  onAddToCart: (product: Product, selectedSize?: StoreSize, selectedAdditions?: StoreAddition[], itemNote?: string) => void;
+  onRemoveFromCart: (product: Product, selectedSize?: StoreSize, selectedAdditions?: StoreAddition[], itemNote?: string) => void;
   onViewCart: () => void;
   products: Product[];
   customerUser: UserProfile | null;
@@ -74,6 +74,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
   const [selectedWeightKg, setSelectedWeightKg] = useState<number>(1);
   const [selectedWeightInput, setSelectedWeightInput] = useState<string>("1");
   const [selectedCutNote, setSelectedCutNote] = useState<string>("");
+  const [itemNote, setItemNote] = useState<string>("");
 
   // Price & Budget Slider State
   const [maxPriceFilter, setMaxPriceFilter] = useState<number | null>(null);
@@ -363,6 +364,7 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
       setSelectedWeightKg(1);
       setSelectedWeightInput("1");
       setSelectedCutNote("");
+      setItemNote("");
       setSelectedSize(isKilo ? buildWeightSelectedSize(product, 1) : (product.sizes && product.sizes.length > 0 ? product.sizes[0] : null));
       setSelectedAdditions([]);
     } else {
@@ -403,13 +405,14 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
       const sizeToAdd = isKiloUnitProduct(selectedProduct)
         ? buildWeightSelectedSize(selectedProduct, selectedWeightKg, selectedCutNote)
         : (selectedSize || undefined);
-      onAddToCart(selectedProduct, sizeToAdd, selectedAdditions);
+      onAddToCart(selectedProduct, sizeToAdd, selectedAdditions, itemNote.trim() || undefined);
       setSelectedProduct(null);
       setSelectedSize(null);
       setSelectedAdditions([]);
       setSelectedWeightKg(1);
       setSelectedWeightInput("1");
       setSelectedCutNote("");
+      setItemNote("");
     }
   };
 
@@ -2245,6 +2248,22 @@ export const StoreDetails: React.FC<StoreDetailsProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Optional Customer Per-Item Note (empty by default with tailored example) */}
+              <div className="space-y-1.5 pt-1">
+                <label className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                  <Edit3 className="w-3.5 h-3.5 text-orange-500" />
+                  <span>{storeProfile.customer.itemNoteLabel}</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={itemNote}
+                  onChange={(e) => setItemNote(e.target.value)}
+                  maxLength={300}
+                  placeholder={storeProfile.customer.itemNotePlaceholder}
+                  className="w-full bg-slate-50 border border-slate-200 focus:border-orange-500 focus:bg-white rounded-xl p-2.5 text-xs font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-medium outline-none resize-none transition-colors leading-relaxed"
+                />
+              </div>
 
               {/* Modal Footer */}
               {(() => {

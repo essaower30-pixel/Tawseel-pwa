@@ -451,6 +451,11 @@ export const OrderTracker: React.FC<OrderTrackerProps> = ({
                         + {item.selectedAdditions.map((a) => a.name).join("، ")}
                       </span>
                     )}
+                    {item.itemNote && item.itemNote.trim() && (
+                      <p className="mt-1 text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 leading-relaxed">
+                        ملاحظة: {item.itemNote}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <span className="font-black text-slate-900 font-mono">

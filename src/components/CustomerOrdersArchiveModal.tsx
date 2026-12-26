@@ -242,16 +242,23 @@ export const CustomerOrdersArchiveModal: React.FC<CustomerOrdersArchiveModalProp
                     {order.items && order.items.length > 0 && (
                       <div>
                         <div className="font-bold text-slate-800 text-[11px] mb-1">الأصناف المسجلة:</div>
-                        <div className="space-y-0.5">
+                        <div className="space-y-1">
                           {order.items.map((item, idx) => (
-                            <div key={idx} className="flex justify-between items-center text-[11px]">
-                              <span>{item.quantity}x {item.product?.name}</span>
-                              <span className="font-bold text-slate-900">
-                                {item.totalItemPrice !== undefined
-                                  ? item.totalItemPrice.toLocaleString()
-                                  : ((item.product?.price || 0) * (item.quantity || 1)).toLocaleString()}{" "}
-                                {currency}
-                              </span>
+                            <div key={idx} className="space-y-0.5">
+                              <div className="flex justify-between items-center text-[11px] gap-2">
+                                <span>{item.quantity}x {item.product?.name}</span>
+                                <span className="font-bold text-slate-900 shrink-0">
+                                  {item.totalItemPrice !== undefined
+                                    ? item.totalItemPrice.toLocaleString()
+                                    : ((item.product?.price || 0) * (item.quantity || 1)).toLocaleString()}{" "}
+                                  {currency}
+                                </span>
+                              </div>
+                              {item.itemNote && item.itemNote.trim() && (
+                                <p className="text-[10px] font-bold text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-2 py-0.5 leading-relaxed">
+                                  ملاحظة: {item.itemNote}
+                                </p>
+                              )}
                             </div>
                           ))}
                         </div>
